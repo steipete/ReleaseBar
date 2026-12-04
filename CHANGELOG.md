@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update Svelte and Bits UI for upstream rendering, focus restoration, and accessibility fixes, and refresh the Vite integration, formatter, and linter. Thanks @dependabot.
+
 - Keep login, logout, and install redirects on this site when return paths normalize to protocol-relative URLs. Thanks @SebTardif.
 - Refresh compatible formatting, lint, and frontend build tooling. Thanks @dependabot.
 

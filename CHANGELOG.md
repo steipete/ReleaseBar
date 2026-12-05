@@ -2,11 +2,13 @@
 
 ## Unreleased
 
-- Update Svelte and Bits UI for upstream rendering, focus restoration, and accessibility fixes, and refresh the Vite integration, formatter, and linter. Thanks @dependabot.
+## 0.2.7 - 2026-12-05
+
+**Highlights:** Fix an authentication redirect security flaw and refresh UI dependencies for rendering, focus, and accessibility fixes.
 
 - Keep login, logout, and install redirects on this site when return paths normalize to protocol-relative URLs. Thanks @SebTardif.
+- Update Svelte and Bits UI for upstream rendering, focus restoration, and accessibility fixes, and refresh the Vite integration, formatter, and linter. Thanks @dependabot.
 - Refresh compatible formatting, lint, and frontend build tooling. Thanks @dependabot.
-
 - Refresh Svelte, Bits UI, type checking, formatting, and lint tooling with compatible fixes while preserving Node.js 22.12 support. Thanks @dependabot.
 
 ## 0.2.6 - 2026-10-23

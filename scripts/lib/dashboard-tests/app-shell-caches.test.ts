@@ -4,6 +4,8 @@ import test from "node:test";
 import { dashboardCacheKey } from "../dashboard.js";
 import type { DashboardPayload, RepoDetailPayload } from "../../../src/types.js";
 import worker from "../../../worker/index.js";
+import { assetResponse, injectInitialPageData } from "../../../worker/app-shell.js";
+import type { Env } from "../../../worker/runtime.js";
 import {
   crawlerRequest,
   kvStore,
@@ -764,4 +766,34 @@ test("worker serves stale discovery caches to crawlers without searching GitHub"
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+const appShellTemplate =
+  '<title>ReleaseBar</title><meta property="og:title" content="ReleaseBar" /><meta property="og:url" content="https://release.bar/" /><meta property="og:image" content="https://release.bar/og/ReleaseBar.svg" /><meta name="twitter:title" content="ReleaseBar" /><meta name="twitter:image" content="https://release.bar/og/ReleaseBar.svg" /><script type="module" src="/assets/index.js"></script>';
+
+test("app shell inserts a request path containing $& unchanged", async () => {
+  const response = await assetResponse(new Request("https://release.bar/$&"), {
+    ASSETS: {
+      fetch: async () =>
+        new Response(appShellTemplate, { headers: { "content-type": "text/html" } }),
+    },
+  } as Env);
+  const html = await response.text();
+  assert.match(html, /property="og:url" content="https:\/\/release\.bar\/\$&amp;"/);
+  assert.equal((html.match(/property="og:url"/g) ?? []).length, 1);
+  assert.equal((html.match(/src="\/assets\/index\.js"/g) ?? []).length, 1);
+});
+
+test("app shell inserts a cached field containing $& unchanged", () => {
+  const payload = testDashboard("acme", []);
+  payload.subtitle = "field $& tail $' rest";
+  const html = injectInitialPageData(appShellTemplate, { route: "dashboard", payload });
+  const embedded = html.match(
+    /<script id="releasebar-initial-data" type="application\/json">([\s\S]*?)<\/script>/,
+  );
+  assert.ok(embedded);
+  const data = JSON.parse(embedded[1]) as { payload: { subtitle: string } };
+  assert.equal(data.payload.subtitle, "field $& tail $' rest");
+  assert.equal((html.match(/<script type="module"/g) ?? []).length, 1);
+  assert.equal((html.match(/src="\/assets\/index\.js"/g) ?? []).length, 1);
 });

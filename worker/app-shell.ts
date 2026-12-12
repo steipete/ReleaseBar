@@ -69,12 +69,17 @@ export function escapeJsonForHtml(value: unknown): string {
     .replaceAll("\u2029", "\\u2029");
 }
 
+// Function replacements are literal. A string replacement treats $&, $', and $` as patterns.
+function replaceLiteral(value: string, pattern: string | RegExp, replacement: string): string {
+  return value.replace(pattern, () => replacement);
+}
+
 export function injectInitialPageData(html: string, data: InitialPageData | null): string {
   if (!data) return html;
   const script = `<script id="releasebar-initial-data" type="application/json">${escapeJsonForHtml(data)}</script>`;
   return html.includes('<script type="module"')
-    ? html.replace('<script type="module"', `${script}<script type="module"`)
-    : html.replace("</head>", `${script}</head>`);
+    ? replaceLiteral(html, '<script type="module"', `${script}<script type="module"`)
+    : replaceLiteral(html, "</head>", `${script}</head>`);
 }
 
 function sameOriginReturnPath(path: string): string {
@@ -350,31 +355,38 @@ export async function assetResponse(request: Request, env: Env): Promise<Respons
     const title = socialPreviewTitle(label);
     const image = `${originalUrl.origin}/og/${encodeURIComponent(label)}.png`;
     const initialData = await initialPageData(request, originalUrl, env).catch(() => null);
-    const html = injectInitialPageData(
-      (await response.text())
-        .replace(/<title>.*?<\/title>/, `<title>${escapeHtml(title)} · release.bar</title>`)
-        .replace(
-          /<meta property="og:title" content="[^"]*" \/>/,
-          `<meta property="og:title" content="${escapeHtml(title)}" />`,
-        )
-        .replace(
-          /<meta property="og:url" content="[^"]*" \/>/,
-          `<meta property="og:url" content="${escapeHtml(originalUrl.href)}" />`,
-        )
-        .replace(
-          /<meta property="og:image" content="[^"]*" \/>/,
-          `<meta property="og:image" content="${escapeHtml(image)}" />`,
-        )
-        .replace(
-          /<meta name="twitter:title" content="[^"]*" \/>/,
-          `<meta name="twitter:title" content="${escapeHtml(title)}" />`,
-        )
-        .replace(
-          /<meta name="twitter:image" content="[^"]*" \/>/,
-          `<meta name="twitter:image" content="${escapeHtml(image)}" />`,
-        ),
-      initialData,
+    let html = await response.text();
+    html = replaceLiteral(
+      html,
+      /<title>.*?<\/title>/,
+      `<title>${escapeHtml(title)} · release.bar</title>`,
     );
+    html = replaceLiteral(
+      html,
+      /<meta property="og:title" content="[^"]*" \/>/,
+      `<meta property="og:title" content="${escapeHtml(title)}" />`,
+    );
+    html = replaceLiteral(
+      html,
+      /<meta property="og:url" content="[^"]*" \/>/,
+      `<meta property="og:url" content="${escapeHtml(originalUrl.href)}" />`,
+    );
+    html = replaceLiteral(
+      html,
+      /<meta property="og:image" content="[^"]*" \/>/,
+      `<meta property="og:image" content="${escapeHtml(image)}" />`,
+    );
+    html = replaceLiteral(
+      html,
+      /<meta name="twitter:title" content="[^"]*" \/>/,
+      `<meta name="twitter:title" content="${escapeHtml(title)}" />`,
+    );
+    html = replaceLiteral(
+      html,
+      /<meta name="twitter:image" content="[^"]*" \/>/,
+      `<meta name="twitter:image" content="${escapeHtml(image)}" />`,
+    );
+    html = injectInitialPageData(html, initialData);
     const headers = new Headers(response.headers);
     headers.delete("content-encoding");
     headers.delete("content-length");

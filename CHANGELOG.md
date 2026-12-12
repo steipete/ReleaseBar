@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Insert app-shell metadata and cached page data literally when values contain JavaScript replacement patterns. Thanks @SebTardif.
+- Refresh Svelte, Bits UI, Vite, type checking, lint tooling, and the Node.js setup action with compatible fixes. Thanks @dependabot.
+
 ## 0.2.7 - 2026-12-05
 
 **Highlights:** Fix an authentication redirect security flaw and refresh UI dependencies for rendering, focus, and accessibility fixes.

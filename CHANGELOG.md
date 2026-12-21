@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-- Update Svelte and Bits UI, Vite, TypeScript, Svelte checks, formatting and lint tools. Thanks @dependabot for #149 and #150.
+## 0.2.8 - 2026-12-21
+
+**Highlights:** Preserve dollar-sign sequences like `$&` in link previews and cached dashboard data.
 
 - Insert app-shell metadata and cached page data literally when values contain JavaScript replacement patterns. Thanks @SebTardif.
+- Update Svelte and Bits UI, Vite, TypeScript, Svelte checks, formatting and lint tools. Thanks @dependabot for #149 and #150.
 - Refresh Svelte, Bits UI, Vite, type checking, lint tooling, and the Node.js setup action with compatible fixes. Thanks @dependabot.
 
 ## 0.2.7 - 2026-12-05

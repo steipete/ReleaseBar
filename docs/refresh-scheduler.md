@@ -1,6 +1,6 @@
 # ReleaseBar Refresh Scheduler
 
-ReleaseBar keeps public dashboard data warm with a small scheduler on the Cloudflare Worker. The goal is not to rebuild every known dashboard constantly. The scheduler records dashboards people actually view, refreshes them when they are stale or incomplete, and uses GitHub App quota when that quota is available for the dashboard sources.
+The Cloudflare Worker records dashboard visits and schedules bounded refreshes. Cached pages remain available while the scheduler works.
 
 ## Runtime Pieces
 
@@ -23,7 +23,7 @@ A refresh target is created when an owner dashboard is opened. The target stores
 - the dashboard path
 - last seen, last attempt, last success, next due time, and failure count
 
-Targets are intentionally demand-driven. A dashboard nobody has opened is not scheduled. Opening the dashboard seeds or updates its target and moves `lastSeenAt` forward.
+Opening a dashboard updates its target and advances `lastSeenAt`. The API, initial page and event stream combine profile defaults with URL selections, deduplicate sources and apply hidden-owner and hidden-repository rules before counting custom sources. Cache keys include the profile update time and dashboard filters. Metadata and release data use separate keys.
 
 ## Scheduling Policy
 

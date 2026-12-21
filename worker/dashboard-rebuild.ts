@@ -1,9 +1,5 @@
-import {
-  buildDashboard,
-  dashboardCacheKey,
-  slugOwner,
-  validOwnerSlug,
-} from "../scripts/lib/dashboard.js";
+import { dashboardSources } from "./dashboard-sources.js";
+import { buildDashboard, slugOwner } from "../scripts/lib/dashboard.js";
 import type { DashboardPayload, Project, RefreshTarget } from "../src/types.js";
 import { randomNonce } from "./crypto.js";
 import {
@@ -15,7 +11,6 @@ import {
 import { corsHeaders, jsonResponse } from "./http.js";
 import type { Env, ExecutionContext } from "./runtime.js";
 import { statusPayload } from "./admin.js";
-import { ownerListFromUrl, repoListFromUrl, uniqueSorted } from "./app-shell.js";
 import { appTokenConfigured, dashboardReleaseDataAllowed } from "./auth-oauth.js";
 import {
   bestInstallationToken,
@@ -41,12 +36,10 @@ import {
   buildLockTtlMs,
   type DashboardOwnerCredentials,
   type DashboardRequest,
-  dashboardSchemaVersion,
   fullTtlMs,
   initialMetadataRepoLimit,
   installationRegistryFastPathMaxAgeMs,
   localBuildLocks,
-  maxCustomSources,
   progressiveBuildBudgetMs,
   progressWriteIntervalMs,
   refreshQueueDeliveryDelaySeconds,
@@ -64,7 +57,6 @@ import {
   quotaForDashboard,
   readCached,
   readCachedRaw,
-  readProfile,
   withCacheState,
   writeCached,
 } from "./dashboard-cache.js";
@@ -77,10 +69,7 @@ import {
 import { enqueueRefreshJob } from "./refresh-queue.js";
 import { auditSyncEvent, dashboardSyncDetail } from "./refresh-targets.js";
 
-export async function dashboardEventParts(
-  request: Request,
-  env: Env,
-): Promise<{ key: string } | null> {
+async function dashboardEventParts(request: Request, env: Env): Promise<{ key: string } | null> {
   const url = new URL(request.url);
   const rawOwner =
     url.pathname
@@ -88,34 +77,9 @@ export async function dashboardEventParts(
       .replace(/\/events$/, "")
       .split("/")[0] ?? "";
   const primaryOwner = rawOwner === "dashboard" ? null : slugOwner(rawOwner);
-  if (primaryOwner !== null && !validOwnerSlug(primaryOwner)) {
-    return null;
-  }
-  const options = optionsFromUrl(url);
-  const profile = primaryOwner ? await readProfile(env, primaryOwner) : null;
-  const hiddenProfileOwners = new Set(profile?.hiddenOwners ?? []);
-  const hiddenProfileRepos = new Set(profile?.hiddenRepos ?? []);
-  const extraOwnerSlugs = uniqueSorted([
-    ...(profile?.includeOwners ?? []),
-    ...ownerListFromUrl(url, primaryOwner ?? undefined),
-  ]).filter((owner) => owner !== primaryOwner && !hiddenProfileOwners.has(owner));
-  const includeRepos = uniqueSorted([
-    ...(profile?.includeRepos ?? []),
-    ...repoListFromUrl(url),
-  ]).filter(
-    (repo) => !hiddenProfileOwners.has(repo.split("/")[0] ?? "") && !hiddenProfileRepos.has(repo),
-  );
-  if (extraOwnerSlugs.length + includeRepos.length > maxCustomSources) {
-    return null;
-  }
-  if (!primaryOwner && extraOwnerSlugs.length === 0 && includeRepos.length === 0) {
-    return null;
-  }
-  const ownerSlugs =
-    primaryOwner && !hiddenProfileOwners.has(primaryOwner)
-      ? [primaryOwner, ...extraOwnerSlugs]
-      : extraOwnerSlugs;
-  const tokenSources = { owners: ownerSlugs, repos: includeRepos };
+  const sources = await dashboardSources(url, env, primaryOwner);
+  if ("error" in sources) return null;
+  const { tokenSources, releaseKey, metadataKey } = sources;
   const allowRefresh = allowRequestRefresh(request);
   const [token, sourceAppCovered] = allowRefresh
     ? [await bestInstallationToken(request, env, tokenSources).catch(() => null), false]
@@ -123,17 +87,7 @@ export async function dashboardEventParts(
   const includeReleaseData = await dashboardReleaseDataAllowed(request, env, tokenSources, token, {
     sourceAppCovered,
   });
-  return {
-    key: dashboardCacheKey({
-      owner: primaryOwner ?? "custom",
-      owners: extraOwnerSlugs,
-      repos: includeRepos,
-      salt: profile?.updatedAt,
-      ...options,
-      includeReleaseData,
-      schemaVersion: dashboardSchemaVersion,
-    }),
-  };
+  return { key: includeReleaseData ? releaseKey : metadataKey };
 }
 
 export function sleep(ms: number): Promise<void> {
@@ -290,7 +244,7 @@ export async function acquireBuildLock(env: Env, key: string): Promise<BuildLock
   }
 }
 
-export async function dashboardOwnerCredentials(
+async function dashboardOwnerCredentials(
   dashboard: DashboardRequest,
   env: Env,
   signal?: AbortSignal,
@@ -336,7 +290,7 @@ export async function dashboardOwnerCredentials(
   return credentials;
 }
 
-export async function rebuild(
+async function rebuild(
   dashboard: DashboardRequest,
   env: Env,
   signal?: AbortSignal,
@@ -569,7 +523,7 @@ export async function rebuildWithBuildLock(
   }
 }
 
-export async function sharedQuotaDashboardCooldown(
+async function sharedQuotaDashboardCooldown(
   dashboard: DashboardRequest,
   env: Env,
 ): Promise<SharedQuotaCooldown | null> {
@@ -578,7 +532,7 @@ export async function sharedQuotaDashboardCooldown(
   return source === "shared" && env.GITHUB_TOKEN ? sharedQuotaCooldown(env) : null;
 }
 
-export async function progressiveBuildPausedForSharedQuota(
+async function progressiveBuildPausedForSharedQuota(
   dashboard: DashboardRequest,
   env: Env,
 ): Promise<boolean> {

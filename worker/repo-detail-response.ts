@@ -1,4 +1,4 @@
-import { slugOwner, validRepoSlug } from "../scripts/lib/dashboard.js";
+import { repositoryRequest } from "./repository-request.js";
 import type { RepoDetailPayload } from "../src/types.js";
 import { sharedQuotaCooldown } from "./github-audit.js";
 import { jsonResponse } from "./http.js";
@@ -33,7 +33,7 @@ import {
   repoDetailCredential,
 } from "./repo-detail.js";
 
-export function releaseSummaryNeedsRefresh(payload: RepoDetailPayload | null, env: Env): boolean {
+function releaseSummaryNeedsRefresh(payload: RepoDetailPayload | null, env: Env): boolean {
   const hasComparableCommits =
     !!payload?.project.releaseDate &&
     payload.project.version !== "unreleased" &&
@@ -48,7 +48,7 @@ export function releaseSummaryNeedsRefresh(payload: RepoDetailPayload | null, en
   );
 }
 
-export async function refreshReleaseSummary(
+async function refreshReleaseSummary(
   key: string,
   owner: string,
   repo: string,
@@ -113,20 +113,9 @@ export async function repoDetailResponse(
   env: Env,
   context: ExecutionContext,
 ): Promise<Response> {
-  const url = new URL(request.url);
-  const [, , , rawOwner, rawRepo] = url.pathname.split("/");
-  const owner = slugOwner(decodeURIComponent(rawOwner ?? ""));
-  const repo = decodeURIComponent(rawRepo ?? "").toLowerCase();
-  const fullName = `${owner}/${repo}`;
-  if (!validRepoSlug(fullName)) {
-    return jsonResponse({ error: "invalid repository" }, 400, { "cache-control": "no-store" });
-  }
-  const barrier = await repositoryPublicCacheBarrier(env, fullName);
-  if (barrier === "blocked") {
-    return jsonResponse({ error: "repository unavailable" }, 404, {
-      "cache-control": "no-store",
-    });
-  }
+  const target = await repositoryRequest(new URL(request.url), env);
+  if (target instanceof Response) return target;
+  const { owner, repo, fullName, barrier } = target;
 
   const key = repoDetailCacheKey(owner, repo);
   const cached = barrier === "clear" ? await readRepoDetail(env, key) : null;
@@ -142,27 +131,26 @@ export async function repoDetailResponse(
       repos: [fullName],
     }).catch(() => false));
   const refreshAllowed = allowRefresh && (!sharedCritical?.active || appCovered);
-  if (cached?.cache.state === "warming" && ageMs < repoDetailWarmingRefreshMs) {
-    if (refreshAllowed && releaseSummaryNeedsRefresh(cached, env)) {
-      context.waitUntil(refreshReleaseSummary(key, owner, repo, cached, request, env));
+  function scheduleSummary(payload: RepoDetailPayload) {
+    if (refreshAllowed && releaseSummaryNeedsRefresh(payload, env)) {
+      context.waitUntil(refreshReleaseSummary(key, owner, repo, payload, request, env));
     }
+  }
+  if (cached?.cache.state === "warming" && ageMs < repoDetailWarmingRefreshMs) {
+    scheduleSummary(cached);
     return jsonResponse(await withRepoDetailContributorTrustProfiles(cached, env), 202, {
       "cache-control": "no-store",
     });
   }
   if (cached && ageMs < repoDetailCacheTtlMs && cached.cache.state !== "warming") {
-    if (refreshAllowed && releaseSummaryNeedsRefresh(cached, env)) {
-      context.waitUntil(refreshReleaseSummary(key, owner, repo, cached, request, env));
-    }
+    scheduleSummary(cached);
     return jsonResponse(await withRepoDetailContributorTrustProfiles(cached, env));
   }
   if (cached && ageMs <= maxDisplayStaleMs) {
     if (refreshAllowed) {
       context.waitUntil(refreshRepoDetail(key, owner, repo, request, env).catch(() => undefined));
     }
-    if (refreshAllowed && releaseSummaryNeedsRefresh(cached, env)) {
-      context.waitUntil(refreshReleaseSummary(key, owner, repo, cached, request, env));
-    }
+    scheduleSummary(cached);
     return jsonResponse(
       await withRepoDetailContributorTrustProfiles(
         withRepoDetailState(
@@ -223,9 +211,7 @@ export async function repoDetailResponse(
         { "cache-control": "no-store", "retry-after": "2" },
       );
     }
-    if (refreshAllowed && releaseSummaryNeedsRefresh(payload, env)) {
-      context.waitUntil(refreshReleaseSummary(key, owner, repo, payload, request, env));
-    }
+    scheduleSummary(payload);
     return jsonResponse(
       await withRepoDetailContributorTrustProfiles(payload, env),
       payload.cache.state === "warming" ? 202 : 200,

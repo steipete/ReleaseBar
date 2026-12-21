@@ -1,3 +1,4 @@
+import { fetchPayload, type RateLimitObserver } from "./api-response.js";
 import { tick } from "svelte";
 
 import { numberFormat, quotaLabel, relativeDate } from "./app-format.js";
@@ -20,17 +21,13 @@ export type RouteState = {
   manualRefreshLoading: boolean;
 };
 
-export type RouteControllerContext = {
+export type RouteControllerContext = RateLimitObserver & {
   initialRoute: DashboardRoute;
   activityPageRoute: OwnerActivityRoute | null;
   repoRoute: RepoRoute | null;
   manualRefreshAvailable: () => boolean;
   getState: () => RouteState;
   update: (patch: Partial<RouteState>) => void;
-  noteGitHubRateLimit: (
-    status: number | null,
-    ...messages: Array<string | null | undefined>
-  ) => void;
   loadRepoActivity: () => Promise<void>;
 };
 
@@ -172,20 +169,18 @@ export function createRouteController(context: RouteControllerContext): RouteCon
     context.noteGitHubRateLimit(null, repoDetail.cache.message);
   }
 
-  async function fetchPayload(apiPath: string, bypassCache = false): Promise<Response> {
-    const response = !bypassCache
-      ? await fetch(apiPath)
-      : await fetch(`${apiPath}${apiPath.includes("?") ? "&" : "?"}v=${Date.now()}`, {
-          cache: "no-store",
-        });
-    context.noteGitHubRateLimit(response.status);
-    return response;
+  async function readDashboardResponse(response: Response) {
+    const body = (await response.json().catch(() => null)) as
+      | DashboardPayload
+      | { error?: string }
+      | null;
+    context.noteGitHubRateLimit(
+      response.status,
+      body && "error" in body ? body.error : undefined,
+      body && "cache" in body ? body.cache?.message : undefined,
+    );
+    return body;
   }
-
-  const readDashboardResponse = async (
-    response: Response,
-  ): Promise<DashboardPayload | { error?: string } | null> =>
-    (await response.json().catch(() => null)) as DashboardPayload | { error?: string } | null;
 
   function shouldAutoRefresh(payload: DashboardPayload): boolean {
     return ["rebuilding", "partial", "stale"].includes(payload.cache?.state ?? "");
@@ -285,14 +280,9 @@ export function createRouteController(context: RouteControllerContext): RouteCon
     const bypassCache = attempt > 0 || forceRefresh;
     try {
       const startedAt = nowMs();
-      let response = await fetchPayload(context.initialRoute.apiPath, bypassCache);
+      let response = await fetchPayload(context, context.initialRoute.apiPath, bypassCache);
       const headerAt = nowMs();
       let body = await readDashboardResponse(response);
-      context.noteGitHubRateLimit(
-        response.status,
-        body && "error" in body ? body.error : undefined,
-        body && "cache" in body ? body.cache?.message : undefined,
-      );
       const bodyAt = nowMs();
       if (response.ok && body && "projects" in body) {
         context.update({ data: body });
@@ -319,14 +309,9 @@ export function createRouteController(context: RouteControllerContext): RouteCon
       }
       if (context.initialRoute.fallbackApiPath) {
         const fallbackStartedAt = nowMs();
-        response = await fetchPayload(context.initialRoute.fallbackApiPath, bypassCache);
+        response = await fetchPayload(context, context.initialRoute.fallbackApiPath, bypassCache);
         const fallbackHeaderAt = nowMs();
         body = await readDashboardResponse(response);
-        context.noteGitHubRateLimit(
-          response.status,
-          body && "error" in body ? body.error : undefined,
-          body && "cache" in body ? body.cache?.message : undefined,
-        );
         const fallbackBodyAt = nowMs();
         if (response.ok && body && "projects" in body) {
           context.update({ data: body });
@@ -368,11 +353,6 @@ export function createRouteController(context: RouteControllerContext): RouteCon
     const read = async (apiPath: string) => {
       const response = await fetch(apiPath, { method: "POST", cache: "no-store" });
       const body = await readDashboardResponse(response);
-      context.noteGitHubRateLimit(
-        response.status,
-        body && "error" in body ? body.error : undefined,
-        body && "cache" in body ? body.cache?.message : undefined,
-      );
       return { response, body };
     };
     try {
@@ -411,7 +391,7 @@ export function createRouteController(context: RouteControllerContext): RouteCon
   async function loadRepoDetail(attempt = 0): Promise<void> {
     if (!context.repoRoute) return;
     const read = async (apiPath: string) => {
-      const response = await fetchPayload(apiPath, attempt > 0);
+      const response = await fetchPayload(context, apiPath, attempt > 0);
       const body = (await response.json().catch(() => null)) as
         | RepoDetailPayload
         | { error?: string; cache?: { state?: string; message?: string } }

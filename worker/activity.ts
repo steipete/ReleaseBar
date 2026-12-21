@@ -1,9 +1,5 @@
-import {
-  resolveOwnerType,
-  slugOwner,
-  validOwnerSlug,
-  validRepoSlug,
-} from "../scripts/lib/dashboard.js";
+import { repositoryRequest } from "./repository-request.js";
+import { resolveOwnerType, slugOwner, validOwnerSlug } from "../scripts/lib/dashboard.js";
 import type {
   ActivityRange,
   ApiQuota,
@@ -28,7 +24,7 @@ import {
   fetchOwnerActivityEvents,
   fetchRepoActivityEvents,
   filterForksOfOwner,
-  ownerActivityAgeMs,
+  activityAgeMs,
   ownerActivitySummaryCacheKey,
   ownerActivitySummaryOutputTokens,
   parseOwnerActivitySummaryText,
@@ -57,7 +53,6 @@ import {
   retryAfterHeaders,
 } from "./dashboard-cache.js";
 import { acquireBuildLock } from "./dashboard-rebuild.js";
-import { repositoryPublicCacheBarrier } from "./owner-metadata-read.js";
 import { allowRequestRefresh, crawlerCacheOnlyResponse } from "./owner-metadata-write.js";
 import { openAIOutputText } from "./release-summary.js";
 import {
@@ -68,7 +63,7 @@ import {
   ownerActivityCacheKey,
 } from "./repo-github.js";
 
-export async function summarizeOwnerActivity(
+async function summarizeOwnerActivity(
   payload: OwnerActivityPayload,
   env: Env,
 ): Promise<OwnerActivitySummary> {
@@ -182,7 +177,7 @@ export async function summarizeOwnerActivity(
   return summary;
 }
 
-export async function buildOwnerActivity(
+async function buildOwnerActivity(
   ownerSlug: string,
   range: ActivityRange,
   request: Request,
@@ -247,7 +242,7 @@ export async function buildOwnerActivity(
   };
 }
 
-export async function repoActivitySummaryState(
+async function repoActivitySummaryState(
   payload: RepoDetailActivityPayload,
   env: Env,
 ): Promise<OwnerActivitySummary> {
@@ -282,7 +277,7 @@ export async function repoActivitySummaryState(
   };
 }
 
-export async function summarizeRepoActivity(
+async function summarizeRepoActivity(
   payload: RepoDetailActivityPayload,
   env: Env,
 ): Promise<OwnerActivitySummary> {
@@ -356,7 +351,7 @@ export async function summarizeRepoActivity(
   return summary;
 }
 
-export async function currentRepoActivity(
+async function currentRepoActivity(
   payload: RepoDetailActivityPayload,
   env: Env,
 ): Promise<RepoDetailActivityPayload> {
@@ -374,7 +369,7 @@ export async function currentRepoActivity(
   };
 }
 
-export async function buildRepoActivity(
+async function buildRepoActivity(
   owner: string,
   repoName: string,
   range: ActivityRange,
@@ -441,11 +436,13 @@ export async function buildRepoActivity(
   };
 }
 
-export function withOwnerActivityState(
-  payload: OwnerActivityPayload,
-  state: OwnerActivityPayload["cache"]["state"],
+type ActivityPayload = OwnerActivityPayload | RepoDetailActivityPayload;
+
+function withActivityState(
+  payload: ActivityPayload,
+  state: ActivityPayload["cache"]["state"],
   message = payload.cache.message,
-): OwnerActivityPayload {
+): ActivityPayload {
   return {
     ...payload,
     cache: {
@@ -457,18 +454,17 @@ export function withOwnerActivityState(
   };
 }
 
-export function ownerActivitySummaryNeedsRefresh(
-  payload: OwnerActivityPayload | null,
-  env: Env,
-): boolean {
+function activitySummaryNeedsRefresh(payload: ActivityPayload | null, env: Env): boolean {
+  const summary = payload?.summary;
   return (
-    payload?.summary?.state === "warming" ||
-    (!!payload?.summary && payload.summary.promptVersion !== activitySummaryPromptVersion) ||
-    (!!payload?.summary && payload.summary.model !== activitySummaryModel(env))
+    !!summary &&
+    (summary.state === "warming" ||
+      summary.promptVersion !== activitySummaryPromptVersion ||
+      summary.model !== activitySummaryModel(env))
   );
 }
 
-export function withPendingOwnerActivitySummary(
+function withPendingOwnerActivitySummary(
   payload: OwnerActivityPayload,
   env: Env,
 ): OwnerActivityPayload {
@@ -488,12 +484,12 @@ export function withPendingOwnerActivitySummary(
   };
 }
 
-export async function refreshOwnerActivitySummary(
+async function refreshOwnerActivitySummary(
   key: string,
   payload: OwnerActivityPayload,
   env: Env,
 ): Promise<void> {
-  if (!ownerActivitySummaryNeedsRefresh(payload, env)) return;
+  if (!activitySummaryNeedsRefresh(payload, env)) return;
   const payloadInputHash = (await sha256Base64Url(activitySummaryInput(payload))).slice(0, 32);
   const lock = await acquireBuildLock(env, `${key}:summary`);
   if (!lock) return;
@@ -544,7 +540,7 @@ export async function refreshOwnerActivitySummary(
   }
 }
 
-export async function refreshOwnerActivity(
+async function refreshOwnerActivity(
   key: string,
   ownerSlug: string,
   range: ActivityRange,
@@ -560,7 +556,7 @@ export async function refreshOwnerActivity(
     );
     if (!payload) return;
     await writeOwnerActivity(env, key, payload);
-    if (ownerActivitySummaryNeedsRefresh(payload, env)) {
+    if (activitySummaryNeedsRefresh(payload, env)) {
       await refreshOwnerActivitySummary(key, payload, env);
     }
   } finally {
@@ -582,10 +578,10 @@ export async function ownerActivityResponse(
   const key = ownerActivityCacheKey(ownerSlug, range);
   const rawCached = await readOwnerActivity(env, key);
   const cached = rawCached ? await publicOwnerActivity(env, rawCached) : null;
-  const age = ownerActivityAgeMs(cached);
+  const age = activityAgeMs(cached);
   const allowRefresh = allowRequestRefresh(request);
   if (cached && age < activityCacheTtlMs(range)) {
-    const summaryNeedsRefresh = allowRefresh && ownerActivitySummaryNeedsRefresh(cached, env);
+    const summaryNeedsRefresh = allowRefresh && activitySummaryNeedsRefresh(cached, env);
     if (summaryNeedsRefresh) {
       context.waitUntil(refreshOwnerActivitySummary(key, cached, env).catch(() => undefined));
     }
@@ -603,7 +599,7 @@ export async function ownerActivityResponse(
       );
     }
     return jsonResponse(
-      withOwnerActivityState(
+      withActivityState(
         cached,
         "stale",
         allowRefresh ? "showing cached work while refreshing" : "showing cached work",
@@ -625,7 +621,7 @@ export async function ownerActivityResponse(
       throw new Error("repository privacy metadata unavailable");
     }
     await writeOwnerActivity(env, key, payload);
-    if (allowRefresh && ownerActivitySummaryNeedsRefresh(payload, env)) {
+    if (allowRefresh && activitySummaryNeedsRefresh(payload, env)) {
       context.waitUntil(refreshOwnerActivitySummary(key, payload, env).catch(() => undefined));
     }
     return jsonResponse(payload, payload.summary?.state === "warming" ? 202 : 200, {
@@ -634,7 +630,7 @@ export async function ownerActivityResponse(
   } catch (error) {
     if (cached) {
       return jsonResponse(
-        withOwnerActivityState(cached, "stale", dashboardErrorMessage(error)),
+        withActivityState(cached, "stale", dashboardErrorMessage(error)),
         200,
         retryAfterHeaders(error),
       );
@@ -647,45 +643,12 @@ export async function ownerActivityResponse(
   }
 }
 
-export function repoActivityAgeMs(payload: RepoDetailActivityPayload | null): number {
-  if (!payload) return Number.POSITIVE_INFINITY;
-  const generatedAt = Date.parse(payload.generatedAt);
-  return Number.isFinite(generatedAt) ? Date.now() - generatedAt : Number.POSITIVE_INFINITY;
-}
-
-export function withRepoActivityState(
-  payload: RepoDetailActivityPayload,
-  state: RepoDetailActivityPayload["cache"]["state"],
-  message = payload.cache.message,
-): RepoDetailActivityPayload {
-  return {
-    ...payload,
-    cache: {
-      ...payload.cache,
-      state,
-      stale: state !== "fresh",
-      ...(message ? { message } : {}),
-    },
-  };
-}
-
-export function repoActivitySummaryNeedsRefresh(
-  payload: RepoDetailActivityPayload | null,
-  env: Env,
-): boolean {
-  return (
-    payload?.summary?.state === "warming" ||
-    (!!payload?.summary && payload.summary.promptVersion !== activitySummaryPromptVersion) ||
-    (!!payload?.summary && payload.summary.model !== activitySummaryModel(env))
-  );
-}
-
-export async function refreshRepoActivitySummary(
+async function refreshRepoActivitySummary(
   key: string,
   payload: RepoDetailActivityPayload,
   env: Env,
 ): Promise<void> {
-  if (!repoActivitySummaryNeedsRefresh(payload, env)) return;
+  if (!activitySummaryNeedsRefresh(payload, env)) return;
   const payloadInputHash = (await sha256Base64Url(activitySummaryInput(payload))).slice(0, 32);
   const lock = await acquireBuildLock(env, `${key}:summary`);
   if (!lock) return;
@@ -734,7 +697,7 @@ export async function refreshRepoActivitySummary(
   }
 }
 
-export async function refreshRepoActivity(
+async function refreshRepoActivity(
   key: string,
   owner: string,
   repo: string,
@@ -747,7 +710,7 @@ export async function refreshRepoActivity(
   try {
     const payload = await buildRepoActivity(owner, repo, range, request, env);
     await writeRepoActivity(env, key, payload);
-    if (repoActivitySummaryNeedsRefresh(payload, env)) {
+    if (activitySummaryNeedsRefresh(payload, env)) {
       await refreshRepoActivitySummary(key, payload, env);
     }
   } finally {
@@ -761,27 +724,17 @@ export async function repoActivityResponse(
   context: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const [, , , rawOwner, rawRepo] = url.pathname.split("/");
-  const owner = slugOwner(decodeURIComponent(rawOwner ?? ""));
-  const repo = decodeURIComponent(rawRepo ?? "").toLowerCase();
-  const fullName = `${owner}/${repo}`;
-  if (!validRepoSlug(fullName)) {
-    return jsonResponse({ error: "invalid repository" }, 400, { "cache-control": "no-store" });
-  }
-  const barrier = await repositoryPublicCacheBarrier(env, fullName);
-  if (barrier === "blocked") {
-    return jsonResponse({ error: "repository unavailable" }, 404, {
-      "cache-control": "no-store",
-    });
-  }
+  const target = await repositoryRequest(url, env);
+  if (target instanceof Response) return target;
+  const { owner, repo, barrier } = target;
   const range = activityRangeFromUrl(url);
   const key = repoActivityCacheKey(owner, repo, range);
   const rawCached = barrier === "clear" ? await readRepoActivity(env, key) : null;
   const cached = rawCached ? await currentRepoActivity(rawCached, env) : null;
-  const age = repoActivityAgeMs(cached);
+  const age = activityAgeMs(cached);
   const allowRefresh = allowRequestRefresh(request);
   if (cached && age < activityCacheTtlMs(range)) {
-    if (allowRefresh && repoActivitySummaryNeedsRefresh(cached, env)) {
+    if (allowRefresh && activitySummaryNeedsRefresh(cached, env)) {
       context.waitUntil(refreshRepoActivitySummary(key, cached, env).catch(() => undefined));
     }
     return jsonResponse(cached, cached.summary?.state === "warming" ? 202 : 200, {
@@ -795,7 +748,7 @@ export async function repoActivityResponse(
       );
     }
     return jsonResponse(
-      withRepoActivityState(
+      withActivityState(
         cached,
         "stale",
         allowRefresh ? "showing cached work while refreshing" : "showing cached work",
@@ -811,7 +764,7 @@ export async function repoActivityResponse(
   try {
     const payload = await buildRepoActivity(owner, repo, range, request, env);
     await writeRepoActivity(env, key, payload);
-    if (allowRefresh && repoActivitySummaryNeedsRefresh(payload, env)) {
+    if (allowRefresh && activitySummaryNeedsRefresh(payload, env)) {
       context.waitUntil(refreshRepoActivitySummary(key, payload, env).catch(() => undefined));
     }
     return jsonResponse(payload, payload.summary?.state === "warming" ? 202 : 200, {
@@ -820,7 +773,7 @@ export async function repoActivityResponse(
   } catch (error) {
     if (cached) {
       return jsonResponse(
-        withRepoActivityState(cached, "stale", dashboardErrorMessage(error)),
+        withActivityState(cached, "stale", dashboardErrorMessage(error)),
         200,
         retryAfterHeaders(error),
       );

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update Svelte and Bits UI, Vite, TypeScript, Svelte checks, formatting and lint tools. Thanks @dependabot for #149 and #150.
+
 - Insert app-shell metadata and cached page data literally when values contain JavaScript replacement patterns. Thanks @SebTardif.
 - Refresh Svelte, Bits UI, Vite, type checking, lint tooling, and the Node.js setup action with compatible fixes. Thanks @dependabot.
 

@@ -25,7 +25,7 @@ const filterValues = new Set<string>(filterOptions);
 const sortValues = new Set<string>([...sortOptions, ...devSortOptions]);
 const directionValues = new Set<string>(["asc", "desc"]);
 
-export function defaultSortKey(isDefaultRoute: boolean): SortKey {
+function defaultSortKey(isDefaultRoute: boolean): SortKey {
   return isDefaultRoute ? "since" : "activity";
 }
 
@@ -161,7 +161,7 @@ export function matchesProjectSearch(project: Project, query: string): boolean {
   return terms.every((term) => haystack.includes(term));
 }
 
-export function sortValue(project: Project, key: SortKey): string | number | null {
+function sortValue(project: Project, key: SortKey): string | number | null {
   switch (key) {
     case "repo":
       return project.fullName.toLowerCase();

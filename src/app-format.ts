@@ -109,7 +109,7 @@ export function relativeDate(value: string | null): string {
   return relativeFormat.format(Math.round(months / 12), "year");
 }
 
-export function relativeReset(value: string): string {
+function relativeReset(value: string): string {
   const time = Date.parse(value);
   if (Number.isNaN(time)) return "";
   const diffMs = time - Date.now();

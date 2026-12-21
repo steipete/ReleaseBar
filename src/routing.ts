@@ -100,7 +100,7 @@ export function optionsFromSearch(search: string): RouteOptions {
   };
 }
 
-export function listParam(search: string, key: string): string[] {
+function listParam(search: string, key: string): string[] {
   const params = new URLSearchParams(search);
   return [
     ...new Set(
@@ -184,13 +184,13 @@ export function repoDetailPath(fullName: string): string {
   return `${prefix}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 }
 
-export function discoverPeriodFromSearch(search: string): DiscoverPeriod {
+function discoverPeriodFromSearch(search: string): DiscoverPeriod {
   const value = (new URLSearchParams(search).get("period") ?? "week").toLowerCase();
   if (value === "today") return "day";
   return discoverPeriodValues.has(value as DiscoverPeriod) ? (value as DiscoverPeriod) : "week";
 }
 
-export function discoverLanguageFromSearch(search: string): string {
+function discoverLanguageFromSearch(search: string): string {
   const value = (new URLSearchParams(search).get(discoverLanguageKey) ?? "").trim();
   return /^[a-z0-9+#.\-\s]{1,32}$/i.test(value) ? value : "";
 }

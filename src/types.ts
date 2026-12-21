@@ -229,8 +229,7 @@ export type OwnerActivitySummary = {
   repositories?: OwnerActivityRepositorySummary[];
 };
 
-export type OwnerActivityPayload = {
-  owner: Owner;
+type ActivityPayload = {
   range: ActivityRange;
   generatedAt: string;
   cache: {
@@ -253,6 +252,9 @@ export type OwnerActivityPayload = {
   events: OwnerActivityEvent[];
   summary?: OwnerActivitySummary;
 };
+
+export type OwnerActivityPayload = ActivityPayload & { owner: Owner };
+export type RepoDetailActivityPayload = ActivityPayload & { fullName: string };
 
 export type TrustProfileRepository = {
   fullName: string;
@@ -314,31 +316,6 @@ export type TrustProfilePayload = {
     message?: string;
     quota?: ApiQuota;
   };
-};
-
-export type RepoDetailActivityPayload = {
-  fullName: string;
-  range: ActivityRange;
-  generatedAt: string;
-  cache: {
-    state: "fresh" | "stale" | "warming" | "error";
-    stale: boolean;
-    generatedAt: string;
-    message?: string;
-    quota?: ApiQuota;
-  };
-  totals: {
-    events: number;
-    commits: number;
-    pullRequests: number;
-    issues: number;
-    comments: number;
-    releases: number;
-    repositories: number;
-  };
-  repositories: OwnerActivityRepository[];
-  events: OwnerActivityEvent[];
-  summary?: OwnerActivitySummary;
 };
 
 export type RepoDetailContributor = {

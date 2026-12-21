@@ -78,29 +78,37 @@ export async function processRefreshJob(
     await writeRefreshJob(env, skipped);
     return skipped;
   }
-  if (input.targetSnapshotKey && !snapshotJob?.target && !storedJob?.target && !input.target) {
-    const now = new Date().toISOString();
-    const retrying = {
+  async function retry(
+    targetKey: string,
+    error: string,
+    updatedAt: string,
+    recordDuration = false,
+  ) {
+    const queued: RefreshJob = {
       ...job,
-      status: "queued" as const,
+      status: "queued",
       startedAt: null,
       finishedAt: null,
-      updatedAt: now,
-      attempts: job.attempts + 1,
+      updatedAt,
       durationMs: null,
-      error: "target snapshot unavailable",
+      error,
     };
-    if (persistRetryState) {
-      await writeRefreshJob(env, retrying);
-    }
+    if (persistRetryState) await writeRefreshJob(env, queued);
     await auditSyncEvent(env, {
       event: "job_retry",
-      targetKey: retrying.targetKey,
-      jobId: retrying.id,
+      targetKey,
+      jobId: queued.id,
       status: "queued",
-      reason: retrying.error,
+      reason: error,
+      ...(recordDuration ? { durationMs: Date.now() - startedAt } : {}),
     });
-    return retrying;
+    return queued;
+  }
+
+  if (input.targetSnapshotKey && !snapshotJob?.target && !storedJob?.target && !input.target) {
+    const now = new Date().toISOString();
+    job.attempts += 1;
+    return retry(job.targetKey, "target snapshot unavailable", now);
   }
   if (!(await reserveRefreshJob(env, job.targetKey, job.id))) {
     const skipped = {
@@ -242,26 +250,7 @@ export async function processRefreshJob(
     const profile = await refreshTargetProfile(env, target, cached);
     if (profile === undefined) {
       const now = new Date().toISOString();
-      const retrying = {
-        ...job,
-        status: "queued" as const,
-        startedAt: null,
-        finishedAt: null,
-        updatedAt: now,
-        durationMs: null,
-        error: "profile snapshot unavailable",
-      };
-      if (persistRetryState) {
-        await writeRefreshJob(env, retrying);
-      }
-      await auditSyncEvent(env, {
-        event: "job_retry",
-        targetKey: target.key,
-        jobId: job.id,
-        status: "queued",
-        reason: retrying.error,
-      });
-      return retrying;
+      return await retry(target.key, "profile snapshot unavailable", now);
     }
     const scannedBefore = cached?.cache?.progress?.scanned ?? 0;
     const owners =
@@ -298,30 +287,10 @@ export async function processRefreshJob(
     );
     const now = new Date().toISOString();
     if (!payload) {
-      const retrying = {
-        ...job,
-        status: "queued" as const,
-        startedAt: null,
-        finishedAt: null,
-        updatedAt: now,
-        durationMs: null,
-        error: "dashboard locked",
-      };
-      if (persistRetryState) {
-        await writeRefreshJob(env, retrying);
-      }
-      await auditSyncEvent(env, {
-        event: "job_retry",
-        targetKey: target.key,
-        jobId: job.id,
-        status: "queued",
-        reason: "dashboard locked",
-      });
-      return retrying;
+      return await retry(target.key, "dashboard locked", now);
     }
     const scannedAfter = payload.cache?.progress?.scanned ?? 0;
-    const incomplete = payload.cache?.progress?.done === false;
-    const shouldContinue = incomplete;
+    const shouldContinue = payload.cache?.progress?.done === false;
     const retryError = scannedAfter > scannedBefore ? "dashboard incomplete" : "dashboard stalled";
     if (!shouldContinue) {
       await mutateRefreshTargetState(env, target, {
@@ -360,27 +329,7 @@ export async function processRefreshJob(
     const message = errorMessage(error);
     const now = new Date().toISOString();
     if (deadlineController.signal.aborted && isAbortError(error)) {
-      const retrying = {
-        ...job,
-        status: "queued" as const,
-        startedAt: null,
-        finishedAt: null,
-        updatedAt: now,
-        durationMs: null,
-        error: "dashboard deadline reached",
-      };
-      if (persistRetryState) {
-        await writeRefreshJob(env, retrying);
-      }
-      await auditSyncEvent(env, {
-        event: "job_retry",
-        targetKey: target.key,
-        jobId: job.id,
-        status: "queued",
-        reason: retrying.error,
-        durationMs: Date.now() - startedAt,
-      });
-      return retrying;
+      return await retry(target.key, "dashboard deadline reached", now, true);
     }
     await mutateRefreshTargetState(env, target, {
       kind: "failure",

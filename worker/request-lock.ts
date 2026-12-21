@@ -11,7 +11,6 @@ import {
   type DashboardRequest,
   dashboardStorageTtlSeconds,
   durableRefreshTargetEntryLimitBytes,
-  durableRefreshTargetIndexLimit,
   durableRefreshTargetIndexLimitBytes,
   githubWebhookCoalescingWaitMs,
   githubWebhookDeliveryLimit,
@@ -167,7 +166,7 @@ export class DashboardBuildLock {
         targets.set(target.key, target);
         const updated = [...targets.values()]
           .sort((left, right) => safeIso(right.lastSeenAt) - safeIso(left.lastSeenAt))
-          .slice(0, durableRefreshTargetIndexLimit);
+          .slice(0, refreshTargetSourceLimit);
         if (
           new TextEncoder().encode(JSON.stringify(updated)).byteLength >
           durableRefreshTargetIndexLimitBytes
@@ -212,7 +211,7 @@ export class DashboardBuildLock {
       const targets = stored
         .filter((target) => isRefreshTarget(target) && safeIso(target.lastSeenAt) >= cutoff)
         .sort(compareWebhookTargets);
-      return Response.json(targets.slice(0, durableRefreshTargetIndexLimit));
+      return Response.json(targets.slice(0, refreshTargetSourceLimit));
     }
 
     if (url.pathname === "/target-index/page") {

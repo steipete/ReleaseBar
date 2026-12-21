@@ -1,8 +1,5 @@
-import {
-  dashboardCacheKey,
-  GitHubRateLimitError,
-  validOwnerSlug,
-} from "../scripts/lib/dashboard.js";
+import { dashboardSources } from "./dashboard-sources.js";
+import { GitHubRateLimitError } from "../scripts/lib/dashboard.js";
 import type { ApiQuota, DashboardPayload, Project } from "../src/types.js";
 import {
   isRateLimitResponse,
@@ -20,24 +17,17 @@ import {
   parseGitHubResponse,
 } from "./schemas.js";
 import * as v from "valibot";
-import {
-  type InitialPageData,
-  ownerListFromUrl,
-  repoListFromUrl,
-  uniqueSorted,
-} from "./app-shell.js";
+import { type InitialPageData } from "./app-shell.js";
 import { appTokenConfigured, dashboardReleaseDataAllowed } from "./auth-oauth.js";
 import { bestInstallationToken, sourceInstallationRegistryCovers } from "./auth-tokens.js";
 import { dashboardTotals } from "./build-progress.js";
 import {
   buildLockRefreshMs,
-  dashboardSchemaVersion,
   discoverCacheTtlMs,
   discoverHydrateBatchSize,
   discoverHydrateLimit,
   discoverLimit,
   fullTtlMs,
-  maxCustomSources,
 } from "./config.js";
 import {
   cacheAgeMs,
@@ -45,9 +35,7 @@ import {
   dashboardErrorMessage,
   errorStatus,
   isGitHubRateLimit,
-  optionsFromUrl,
   readCached,
-  readProfile,
   retryAfterHeaders,
   withCacheState,
   writeCached,
@@ -65,7 +53,7 @@ import {
   discoverSearchQuery,
 } from "./repo-github.js";
 
-export function discoverFreshness(repo: GitHubSearchRepository): Project["freshness"] {
+function discoverFreshness(repo: GitHubSearchRepository): Project["freshness"] {
   const stars = repo.stargazers_count ?? 0;
   const pushedAt = repo.pushed_at ? Date.parse(repo.pushed_at) : 0;
   const ageDays = pushedAt ? Math.max(0, (Date.now() - pushedAt) / 86400000) : 365;
@@ -74,7 +62,7 @@ export function discoverFreshness(repo: GitHubSearchRepository): Project["freshn
   return "warm";
 }
 
-export function discoverProject(repo: GitHubSearchRepository): Project {
+function discoverProject(repo: GitHubSearchRepository): Project {
   const owner = repo.owner.login;
   const fullName = repo.full_name;
   const defaultBranch = repo.default_branch || "main";
@@ -115,7 +103,7 @@ export function discoverProject(repo: GitHubSearchRepository): Project {
   };
 }
 
-export function isRepositorySearchProject(project: Project): boolean {
+function isRepositorySearchProject(project: Project): boolean {
   return (
     project.version === "repo search" &&
     project.releaseDate === null &&
@@ -124,12 +112,12 @@ export function isRepositorySearchProject(project: Project): boolean {
   );
 }
 
-export function discoverNeedsHydration(payload: DashboardPayload): boolean {
+function discoverNeedsHydration(payload: DashboardPayload): boolean {
   if (payload.cache?.progress?.done === true) return false;
   return payload.projects.slice(0, discoverHydrateLimit).some(isRepositorySearchProject);
 }
 
-export function discoverErrorPayload(
+function discoverErrorPayload(
   period: DiscoverPeriod,
   language: string,
   env: Env,
@@ -161,14 +149,14 @@ export function discoverErrorPayload(
   };
 }
 
-export function discoveryErrorMessage(error: unknown): string {
+function discoveryErrorMessage(error: unknown): string {
   if (isGitHubRateLimit(error)) {
     return "GitHub repository search quota is exhausted. Try again after the search quota resets.";
   }
   return dashboardErrorMessage(error);
 }
 
-export async function discoverPayload(
+async function discoverPayload(
   period: DiscoverPeriod,
   language: string,
   env: Env,
@@ -250,12 +238,12 @@ export async function discoverPayload(
   };
 }
 
-export type DiscoverHydratedProject = {
+type DiscoverHydratedProject = {
   project: Project;
   quota: ApiQuota | null;
 };
 
-export async function hydrateDiscoverProject(
+async function hydrateDiscoverProject(
   project: Project,
   env: Env,
 ): Promise<DiscoverHydratedProject> {
@@ -314,7 +302,7 @@ export async function hydrateDiscoverProject(
   };
 }
 
-export async function hydrateDiscoverPayload(
+async function hydrateDiscoverPayload(
   payload: DashboardPayload,
   env: Env,
 ): Promise<DashboardPayload> {
@@ -380,7 +368,7 @@ export async function hydrateDiscoverPayload(
   };
 }
 
-export async function hydrateDiscoverCache(
+async function hydrateDiscoverCache(
   key: string,
   payload: DashboardPayload,
   env: Env,
@@ -572,50 +560,15 @@ export async function cachedDiscoverInitialData(
   };
 }
 
-export async function dashboardCacheKeyForPage(
+async function dashboardCacheKeyForPage(
   request: Request,
   url: URL,
   env: Env,
   primaryOwner: string | null,
 ): Promise<string | null> {
-  if (primaryOwner !== null && !validOwnerSlug(primaryOwner)) {
-    return null;
-  }
-  const options = optionsFromUrl(url);
-  const profile = primaryOwner ? await readProfile(env, primaryOwner) : null;
-  const hiddenProfileOwners = new Set(profile?.hiddenOwners ?? []);
-  const hiddenProfileRepos = new Set(profile?.hiddenRepos ?? []);
-  const extraOwnerSlugs = uniqueSorted([
-    ...(profile?.includeOwners ?? []),
-    ...ownerListFromUrl(url, primaryOwner ?? undefined),
-  ]).filter((owner) => owner !== primaryOwner && !hiddenProfileOwners.has(owner));
-  const includeRepos = uniqueSorted([
-    ...(profile?.includeRepos ?? []),
-    ...repoListFromUrl(url),
-  ]).filter(
-    (repo) => !hiddenProfileOwners.has(repo.split("/")[0] ?? "") && !hiddenProfileRepos.has(repo),
-  );
-  if (extraOwnerSlugs.length + includeRepos.length > maxCustomSources) {
-    return null;
-  }
-  if (!primaryOwner && extraOwnerSlugs.length === 0 && includeRepos.length === 0) {
-    return null;
-  }
-  const ownerSlugs =
-    primaryOwner && !hiddenProfileOwners.has(primaryOwner)
-      ? [primaryOwner, ...extraOwnerSlugs]
-      : extraOwnerSlugs;
-  const tokenSources = { owners: ownerSlugs, repos: includeRepos };
-  const keyInput = {
-    owner: primaryOwner ?? "custom",
-    owners: extraOwnerSlugs,
-    repos: includeRepos,
-    salt: profile?.updatedAt,
-    ...options,
-    schemaVersion: dashboardSchemaVersion,
-  };
-  const releaseKey = dashboardCacheKey({ ...keyInput, includeReleaseData: true });
-  const metadataKey = dashboardCacheKey({ ...keyInput, includeReleaseData: false });
+  const sources = await dashboardSources(url, env, primaryOwner);
+  if ("error" in sources) return null;
+  const { tokenSources, releaseKey, metadataKey } = sources;
   const [releaseCached, registryCovered] = await Promise.all([
     readCached(env, releaseKey),
     sourceInstallationRegistryCovers(env, tokenSources).catch(() => false),

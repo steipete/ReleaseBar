@@ -1,3 +1,4 @@
+import { fetchPayload, type RateLimitObserver } from "./api-response.js";
 import { quotaLabel, relativeDate } from "./app-format.js";
 import { fallbackApiOrigin } from "./routing.js";
 import type { DashboardRoute, OwnerActivityRoute, RepoRoute } from "./routing.js";
@@ -12,7 +13,7 @@ import type {
   TrustProfilePayload,
 } from "./types.js";
 
-export type ActivityControllerContext = {
+export type ActivityControllerContext = RateLimitObserver & {
   readonly initialRoute: DashboardRoute;
   readonly activityPageRoute: OwnerActivityRoute | null;
   readonly repoRoute: RepoRoute | null;
@@ -37,10 +38,6 @@ export type ActivityControllerContext = {
   audienceBackfillMessage: string;
   generatedLabel: string;
   generatedDetail: string;
-  noteGitHubRateLimit: (
-    status: number | null,
-    ...messages: Array<string | null | undefined>
-  ) => void;
 };
 
 export type ActivityController = {
@@ -188,16 +185,6 @@ export function createActivityController(context: ActivityControllerContext): Ac
     );
   }
 
-  async function fetchPayload(apiPath: string, bypassCache: boolean): Promise<Response> {
-    const response = !bypassCache
-      ? await fetch(apiPath)
-      : await fetch(`${apiPath}${apiPath.includes("?") ? "&" : "?"}v=${Date.now()}`, {
-          cache: "no-store",
-        });
-    context.noteGitHubRateLimit(response.status);
-    return response;
-  }
-
   function updateActivityStatus(payload: OwnerActivityPayload): void {
     context.generatedLabel =
       payload.cache.state === "stale"
@@ -307,7 +294,7 @@ export function createActivityController(context: ActivityControllerContext): Ac
     context.audienceError = "";
     try {
       for (const path of audienceApiPaths()) {
-        const response = await fetchPayload(path, bypassCache || attempt > 0);
+        const response = await fetchPayload(context, path, bypassCache || attempt > 0);
         const body = (await response.json().catch(() => null)) as
           | RepoAudiencePayload
           | { error?: string; cache?: { message?: string } }

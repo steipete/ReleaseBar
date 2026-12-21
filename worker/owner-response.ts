@@ -1,9 +1,10 @@
-import { dashboardCacheKey, slugOwner, validOwnerSlug } from "../scripts/lib/dashboard.js";
+import { dashboardSources } from "./dashboard-sources.js";
+import { slugOwner } from "../scripts/lib/dashboard.js";
 import type { DashboardPayload, Owner } from "../src/types.js";
 import { corsHeaders, jsonResponse } from "./http.js";
 import type { Env, ExecutionContext } from "./runtime.js";
-import { rebuildingPayload, statusPayload, unresolvedDashboardRequest } from "./admin.js";
-import { ownerListFromUrl, repoListFromUrl, resolveOwners, uniqueSorted } from "./app-shell.js";
+import { rebuildingPayload, statusPayload } from "./admin.js";
+import { resolveOwners } from "./app-shell.js";
 import {
   appTokenConfigured,
   authDependentDashboardHeaders,
@@ -15,11 +16,8 @@ import {
   buildLockTtlMs,
   buildPending,
   coldBuildWaitMs,
-  type DashboardRequest,
-  dashboardSchemaVersion,
   fullTtlMs,
   manualRefreshCooldownSeconds,
-  maxCustomSources,
   refreshQueueDeliveryDelaySeconds,
   type RequestToken,
 } from "./config.js";
@@ -32,8 +30,6 @@ import {
   isAbortError,
   manualRefreshCooldownActive,
   markManualRefreshCooldown,
-  optionsFromUrl,
-  readProfile,
   retryAfterHeaders,
   withCacheState,
   writeCached,
@@ -60,6 +56,16 @@ import {
 } from "./refresh-targets.js";
 import { dashboardRequest } from "./request-lock.js";
 
+function freshDashboard(payload: DashboardPayload | null): DashboardPayload | null {
+  return payload &&
+    payload.cache?.state !== "error" &&
+    payload.cache?.state !== "stale" &&
+    payload.cache?.progress?.done !== false &&
+    cacheAgeMs(payload) < fullTtlMs
+    ? payload
+    : null;
+}
+
 export async function ownerResponse(
   request: Request,
   env: Env,
@@ -69,117 +75,57 @@ export async function ownerResponse(
   const allowRefresh = allowRequestRefresh(request);
   const rawOwner = url.pathname.replace(/^\/api\//, "").split("/")[0] ?? "";
   const primaryOwner = rawOwner === "dashboard" ? null : slugOwner(rawOwner);
-  if (primaryOwner !== null && !validOwnerSlug(primaryOwner)) {
-    return jsonResponse({ error: "invalid owner" }, 400);
+  const sources = await dashboardSources(url, env, primaryOwner);
+  if ("error" in sources) {
+    return jsonResponse(
+      { error: sources.error },
+      400,
+      sources.noStore ? { "cache-control": "no-store" } : {},
+    );
   }
-
-  const options = optionsFromUrl(url);
-  const profile = primaryOwner ? await readProfile(env, primaryOwner) : null;
-  const hiddenProfileOwners = new Set(profile?.hiddenOwners ?? []);
-  const hiddenProfileRepos = new Set(profile?.hiddenRepos ?? []);
-  const extraOwnerSlugs = uniqueSorted([
-    ...(profile?.includeOwners ?? []),
-    ...ownerListFromUrl(url, primaryOwner ?? undefined),
-  ]).filter((owner) => owner !== primaryOwner && !hiddenProfileOwners.has(owner));
-  const includeRepos = uniqueSorted([
-    ...(profile?.includeRepos ?? []),
-    ...repoListFromUrl(url),
-  ]).filter(
-    (repo) => !hiddenProfileOwners.has(repo.split("/")[0] ?? "") && !hiddenProfileRepos.has(repo),
-  );
-  if (extraOwnerSlugs.length + includeRepos.length > maxCustomSources) {
-    return jsonResponse({ error: `too many custom sources; max ${maxCustomSources}` }, 400, {
-      "cache-control": "no-store",
-    });
-  }
-  if (!primaryOwner && extraOwnerSlugs.length === 0 && includeRepos.length === 0) {
-    return jsonResponse({ error: "at least one owner or repo is required" }, 400);
-  }
-  const ownerSlugs =
-    primaryOwner && !hiddenProfileOwners.has(primaryOwner)
-      ? [primaryOwner, ...extraOwnerSlugs]
-      : extraOwnerSlugs;
-  const tokenSources = { owners: ownerSlugs, repos: includeRepos };
-  const keyInput = {
+  const { options, profile, tokenSources, releaseKey, metadataKey } = sources;
+  const { owners: ownerSlugs, repos: includeRepos } = tokenSources;
+  const refreshSource = {
     owner: primaryOwner ?? "custom",
-    owners: extraOwnerSlugs,
+    owners: ownerSlugs,
     repos: includeRepos,
-    salt: profile?.updatedAt,
-    ...options,
-    schemaVersion: dashboardSchemaVersion,
+    profile,
+    path: url.pathname + url.search,
+    priority: primaryOwner ? 100 : 60,
   };
-  const releaseKey = dashboardCacheKey({ ...keyInput, includeReleaseData: true });
-  const metadataKey = dashboardCacheKey({ ...keyInput, includeReleaseData: false });
   const [releaseCached, metadataCached, registryCovered] = await Promise.all([
     readCachedWithOwnerMetadata(env, releaseKey),
     readCachedWithOwnerMetadata(env, metadataKey),
     sourceInstallationRegistryCovers(env, tokenSources).catch(() => false),
   ]);
   if (request.method === "GET") {
-    const releaseFastCached =
-      releaseCached &&
-      releaseCached.cache?.state !== "error" &&
-      releaseCached.cache?.state !== "stale" &&
-      releaseCached.cache?.progress?.done !== false &&
-      cacheAgeMs(releaseCached) < fullTtlMs
-        ? releaseCached
-        : null;
-    const metadataFastCached =
-      metadataCached &&
-      metadataCached.cache?.state !== "error" &&
-      metadataCached.cache?.state !== "stale" &&
-      metadataCached.cache?.progress?.done !== false &&
-      cacheAgeMs(metadataCached) < fullTtlMs
-        ? metadataCached
-        : null;
+    const freshRelease = freshDashboard(releaseCached);
+    const freshMetadata = freshDashboard(metadataCached);
     const unsyncedAppSource = appTokenConfigured(env) && !registryCovered;
     const metadataPreferred =
       unsyncedAppSource &&
       !(await dashboardReleaseDataAllowed(request, env, tokenSources, null, {
         sourceAppCovered: registryCovered,
       }));
-    const fastCached = metadataPreferred
-      ? metadataFastCached
-        ? {
-            key: metadataKey,
-            payload: metadataFastCached,
-            includeReleaseData: false,
-            refreshKey: metadataKey,
-            refreshReleaseData: false,
-          }
-        : null
-      : releaseFastCached
-        ? {
-            key: releaseKey,
-            payload: releaseFastCached,
-            includeReleaseData: true,
-            refreshKey: releaseKey,
-            refreshReleaseData: true,
-          }
-        : null;
-    if (fastCached) {
+    const payload = metadataPreferred ? freshMetadata : freshRelease;
+    if (payload) {
+      const key = metadataPreferred ? metadataKey : releaseKey;
       if (allowRefresh) {
         context.waitUntil(
           rememberRefreshTarget(env, {
-            key: fastCached.refreshKey,
-            owner: primaryOwner ?? "custom",
-            owners: ownerSlugs,
-            repos: includeRepos,
-            profile,
-            includeReleaseData: fastCached.refreshReleaseData,
-            path: `${url.pathname}${url.search}`,
-            priority: primaryOwner ? 100 : 60,
+            ...refreshSource,
+            key,
+            includeReleaseData: !metadataPreferred,
           }).catch(() => null),
         );
       }
-      const payload = fastCached.payload;
       auditDashboardSync(context, env, {
         event: "dashboard_request",
-        targetKey: fastCached.key,
+        targetKey: key,
         status: "fresh",
         source: "cache-fast-path",
         projects: payload.projects.length,
-        detail: `owners=${ownerSlugs.length} repos=${includeRepos.length} includeReleaseData=${fastCached.includeReleaseData}`,
+        detail: `owners=${ownerSlugs.length} repos=${includeRepos.length} includeReleaseData=${!metadataPreferred}`,
       });
       return jsonResponse(
         withCacheState(payload, "fresh"),
@@ -209,19 +155,23 @@ export async function ownerResponse(
   });
   const key = includeReleaseData ? releaseKey : metadataKey;
   const refreshTarget = allowRefresh
-    ? await rememberRefreshTarget(env, {
-        key,
-        owner: primaryOwner ?? "custom",
-        owners: ownerSlugs,
-        repos: includeRepos,
-        profile,
-        includeReleaseData,
-        path: `${url.pathname}${url.search}`,
-        priority: primaryOwner ? 100 : 60,
-      })
+    ? await rememberRefreshTarget(env, { ...refreshSource, key, includeReleaseData })
     : null;
-  const cachedBase = includeReleaseData ? releaseCached : metadataCached;
-  const cached = cachedBase;
+  const cached = includeReleaseData ? releaseCached : metadataCached;
+  function requestFor(owners: Owner[], sourceProfile = profile) {
+    return dashboardRequest(
+      owners,
+      includeRepos,
+      sourceProfile,
+      key,
+      url,
+      includeReleaseData,
+      token,
+    );
+  }
+  function unresolvedRequest() {
+    return requestFor(ownerSlugs.map((login) => ({ type: "user", login })));
+  }
   const ageMs = cacheAgeMs(cached);
   const displayCached = canDisplayCached(cached);
   auditDashboardSync(context, env, {
@@ -290,15 +240,7 @@ export async function ownerResponse(
         ...corsHeaders,
       });
     }
-    const dashboard = dashboardRequest(
-      owners,
-      includeRepos,
-      profile,
-      key,
-      url,
-      includeReleaseData,
-      token,
-    );
+    const dashboard = requestFor(owners);
     if (!options.includeUnreleased) {
       await markManualRefreshCooldown(env, key);
       scheduleProgressiveBuild(dashboard, env, context, "manual-refresh", refreshTarget);
@@ -360,14 +302,7 @@ export async function ownerResponse(
   }
 
   if (displayCached && cached.cache?.state === "error") {
-    const dashboard = cachedDashboardRequest(
-      cached,
-      includeRepos,
-      key,
-      url,
-      includeReleaseData,
-      token,
-    );
+    const dashboard = requestFor(cached.owners, cached.profile ?? null);
     if (allowRefresh && (!refreshTarget || !refreshTargetBackoffActive(refreshTarget))) {
       scheduleProgressiveBuild(dashboard, env, context, "error-cache", refreshTarget);
       auditDashboardSync(context, env, {
@@ -403,14 +338,7 @@ export async function ownerResponse(
   }
 
   if (displayCached) {
-    const dashboard = cachedDashboardRequest(
-      cached,
-      includeRepos,
-      key,
-      url,
-      includeReleaseData,
-      token,
-    );
+    const dashboard = requestFor(cached.owners, cached.profile ?? null);
     const state = cached.cache?.progress?.done === false ? "partial" : "stale";
     if (allowRefresh && (!refreshTarget || !refreshTargetBackoffActive(refreshTarget))) {
       scheduleProgressiveBuild(
@@ -450,15 +378,7 @@ export async function ownerResponse(
   }
 
   if (!allowRefresh) {
-    const dashboard = unresolvedDashboardRequest(
-      ownerSlugs,
-      includeRepos,
-      profile,
-      key,
-      url,
-      includeReleaseData,
-      token,
-    );
+    const dashboard = unresolvedRequest();
     return jsonResponse(
       statusPayload(
         dashboard,
@@ -473,15 +393,7 @@ export async function ownerResponse(
   }
 
   if (refreshTarget && refreshTargetBackoffActive(refreshTarget)) {
-    const dashboard = unresolvedDashboardRequest(
-      ownerSlugs,
-      includeRepos,
-      profile,
-      key,
-      url,
-      includeReleaseData,
-      token,
-    );
+    const dashboard = unresolvedRequest();
     const message = `refresh paused after repeated failures; retry scheduled ${refreshTarget.nextDueAt}`;
     const storedProgress = await readProgress(env, key);
     const rawPayload = storedProgress
@@ -536,15 +448,7 @@ export async function ownerResponse(
       clearTimeout(coldWaitTimer);
     }
     if (coldBuildController && isAbortError(error)) {
-      const dashboard = unresolvedDashboardRequest(
-        ownerSlugs,
-        includeRepos,
-        profile,
-        key,
-        url,
-        includeReleaseData,
-        token,
-      );
+      const dashboard = unresolvedRequest();
       auditDashboardSync(context, env, {
         event: "dashboard_cold_wait_timeout",
         targetKey: key,
@@ -564,15 +468,7 @@ export async function ownerResponse(
         "cache-control": "no-store",
       });
     }
-    const dashboard = unresolvedDashboardRequest(
-      ownerSlugs,
-      includeRepos,
-      profile,
-      key,
-      url,
-      includeReleaseData,
-      token,
-    );
+    const dashboard = unresolvedRequest();
     const payload = errorPayload(dashboard, env, dashboardErrorMessage(error));
     await writeCached(env, key, payload, 5 * 60);
     return jsonResponse(payload, errorStatus(error), retryAfterHeaders(error));
@@ -586,15 +482,7 @@ export async function ownerResponse(
     });
   }
 
-  const dashboard = dashboardRequest(
-    owners,
-    includeRepos,
-    profile,
-    key,
-    url,
-    includeReleaseData,
-    token,
-  );
+  const dashboard = requestFor(owners);
   const metadataFirst = options.includeUnreleased && dashboard.includeReleaseData;
   const build = metadataFirst
     ? refreshDashboardMetadataFirst(
@@ -743,23 +631,4 @@ export async function ownerResponse(
     await writeCached(env, key, payload, 5 * 60);
     return jsonResponse(payload, errorStatus(error), retryAfterHeaders(error));
   }
-}
-
-export function cachedDashboardRequest(
-  payload: DashboardPayload,
-  includeRepos: string[],
-  key: string,
-  url: URL,
-  includeReleaseData: boolean,
-  token?: RequestToken | null,
-): DashboardRequest {
-  return dashboardRequest(
-    payload.owners,
-    includeRepos,
-    payload.profile ?? null,
-    key,
-    url,
-    includeReleaseData,
-    token,
-  );
 }

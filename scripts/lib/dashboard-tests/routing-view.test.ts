@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { fetchPayload } from "../../../src/api-response.js";
 import { calculateAudienceScore, isLikelyBot } from "../audience.js";
 import {
   dashboardRoute,
@@ -25,6 +26,30 @@ import {
 import type { DashboardPayload, RepoDetailPayload } from "../../../src/types.js";
 import { dashboardStreamSignature, dashboardStreamState } from "../../../worker/index.js";
 import { testDashboard, testProject } from "../dashboard-test-harness.js";
+
+test("dashboard and audience requests bypass cache only on refresh and report response status", async (t) => {
+  const requests: Request[] = [];
+  const statuses: (number | null)[] = [];
+  const observer = {
+    noteGitHubRateLimit(status: number | null) {
+      statuses.push(status);
+    },
+  };
+  t.mock.method(globalThis, "fetch", async (input: string, init?: RequestInit) => {
+    requests.push(new Request(input, init));
+    return new Response(null, { status: 429 });
+  });
+  const original = "https://release.bar/api/demo?forks=true";
+  await fetchPayload(observer, original, false);
+  await fetchPayload(observer, original, true);
+  await fetchPayload(observer, "https://release.bar/api/demo", true);
+  assert.equal(requests[0]?.url, original);
+  assert.equal(requests[0]?.cache, "default");
+  assert.match(requests[1]?.url ?? "", /[?]forks=true&v=\d+$/);
+  assert.match(requests[2]?.url ?? "", /demo[?]v=\d+$/);
+  assert.equal(requests[1]?.cache, "no-store");
+  assert.deepEqual(statuses, [429, 429, 429]);
+});
 
 test("owner route parsing keeps root hot board and owners API-backed", () => {
   assert.equal(ownerFromPath("/"), null);

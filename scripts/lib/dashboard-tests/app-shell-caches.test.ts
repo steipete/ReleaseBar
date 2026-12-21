@@ -15,6 +15,60 @@ import {
   testProject,
 } from "../dashboard-test-harness.js";
 
+test("dashboard JSON, page and events share one profile-filtered key", async () => {
+  const profile = {
+    owner: "sample",
+    includeOwners: ["team", "hidden"],
+    includeRepos: ["team/kept", "team/removed"],
+    hiddenOwners: ["hidden"],
+    hiddenRepos: ["team/removed"],
+    updatedAt: "2026-06-01T00:00:00Z",
+    updatedBy: "sample",
+  };
+  const key = dashboardCacheKey({
+    owner: "sample",
+    owners: ["team", "other"],
+    repos: ["team/kept", "other/public"],
+    salt: profile.updatedAt,
+    includeForks: true,
+    includeArchived: true,
+    includeUnreleased: false,
+    includeReleaseData: true,
+    schemaVersion: 6,
+  });
+  const payload = testDashboard("sample", [
+    testProject({ owner: "team", name: "kept", releaseName: "shared-cache-marker" }),
+  ]);
+  payload.generatedAt = new Date().toISOString();
+  payload.cache!.generatedAt = payload.generatedAt;
+  const env = {
+    ASSETS: {
+      fetch: async () =>
+        new Response(
+          '<title>ReleaseBar</title><script type="module" src="/assets/index.js"></script>',
+          { headers: { "content-type": "text/html" } },
+        ),
+    },
+    DASHBOARD_CACHE: kvStore({
+      "profile:v1:sample": JSON.stringify(profile),
+      [key]: JSON.stringify(payload),
+    }),
+  };
+  const params = new URLSearchParams({
+    owners: "other,TEAM,sample,hidden",
+    repos: "other/public,hidden/project,team/removed,team/kept",
+    forks: "true",
+    archived: "true",
+    unreleased: "false",
+  });
+  for (const path of ["/api/sample", "/sample", "/api/sample/events"]) {
+    const request = crawlerRequest("https://release.bar" + path + "?" + params);
+    const response = await worker.fetch(request, env, { waitUntil: () => undefined });
+    assert.equal(response.status, 200, path);
+    assert.match(await response.text(), /shared-cache-marker/, path);
+  }
+});
+
 test("signed-in mixed-account fast paths preserve release dashboards", async () => {
   const sessionId = "session-mixed-cache";
   const exp = Math.floor(Date.now() / 1000) + 600;

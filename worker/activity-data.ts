@@ -61,7 +61,7 @@ export function repoActivitySummaryCacheKey(
   ].join(":");
 }
 
-export function ownerActivityAgeMs(payload: OwnerActivityPayload | null): number {
+export function activityAgeMs(payload: { generatedAt: string } | null): number {
   if (!payload) return Number.POSITIVE_INFINITY;
   const generatedAt = Date.parse(payload.generatedAt);
   return Number.isFinite(generatedAt) ? Date.now() - generatedAt : Number.POSITIVE_INFINITY;

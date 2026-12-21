@@ -12,7 +12,6 @@ import {
   hotCacheKey,
   maxCustomSources,
   type ProfileInput,
-  type RequestToken,
   repoLimit,
   schedulerBatchLimit,
 } from "./config.js";
@@ -25,28 +24,7 @@ import {
   writeProfile,
 } from "./dashboard-cache.js";
 import { schedulerTick } from "./refresh-queue.js";
-import { dashboardRequest } from "./request-lock.js";
 import { schedulerAdminPayload } from "./scheduler.js";
-
-export function unresolvedDashboardRequest(
-  ownerSlugs: string[],
-  includeRepos: string[],
-  profile: DashboardProfile | null,
-  key: string,
-  url: URL,
-  includeReleaseData: boolean,
-  token?: RequestToken | null,
-): DashboardRequest {
-  return dashboardRequest(
-    ownerSlugs.map((login) => ({ type: "user", login })),
-    includeRepos,
-    profile,
-    key,
-    url,
-    includeReleaseData,
-    token,
-  );
-}
 
 export function rebuildingPayload(dashboard: DashboardRequest, env: Env): DashboardPayload {
   return statusPayload(
@@ -99,17 +77,13 @@ export function statusPayload(
   };
 }
 
-export function stringList(value: unknown): string[] {
+function stringList(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
 }
 
-export function profileFromInput(
-  owner: string,
-  input: ProfileInput,
-  user: AuthUser,
-): DashboardProfile {
+function profileFromInput(owner: string, input: ProfileInput, user: AuthUser): DashboardProfile {
   const normalizedOwner = slugOwner(owner);
   const includeOwners = uniqueSorted(
     stringList(input.includeOwners)

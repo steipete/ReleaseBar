@@ -1,9 +1,10 @@
+import { repositoryRequest } from "./repository-request.js";
 import {
   type AudienceRepoSignal,
   type AudienceScoreTier,
   calculateAudienceScore,
 } from "../scripts/lib/audience.js";
-import { slugOwner, validOwnerSlug, validRepoSlug } from "../scripts/lib/dashboard.js";
+import { slugOwner, validOwnerSlug } from "../scripts/lib/dashboard.js";
 import type {
   ApiQuota,
   AudienceRange,
@@ -54,11 +55,10 @@ import {
   retryAfterHeaders,
 } from "./dashboard-cache.js";
 import { acquireBuildLock } from "./dashboard-rebuild.js";
-import { repositoryPublicCacheBarrier } from "./owner-metadata-read.js";
 import { allowRequestRefresh, crawlerCacheOnlyResponse } from "./owner-metadata-write.js";
 import { detailGitHubJson } from "./repo-github.js";
 
-export function signalCounts(
+function signalCounts(
   values: Array<string | null | undefined>,
   limit = 5,
 ): Array<{ name: string; count: number }> {
@@ -74,13 +74,11 @@ export function signalCounts(
     .slice(0, limit);
 }
 
-export function usefulSignalName(value: string | null | undefined): string {
+function usefulSignalName(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase();
 }
 
-export function topTrustRepositories(
-  repos: AudienceRepoSignal[],
-): TrustProfilePayload["topRepositories"] {
+function topTrustRepositories(repos: AudienceRepoSignal[]): TrustProfilePayload["topRepositories"] {
   return repos
     .sort((a, b) => b.stars - a.stars || b.forks - a.forks || a.fullName.localeCompare(b.fullName))
     .slice(0, 5)
@@ -96,15 +94,15 @@ export function topTrustRepositories(
     }));
 }
 
-export function clampProfileScore(value: number): number {
+function clampProfileScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-export function scoreTier(score: number): AudienceScoreTier {
+function scoreTier(score: number): AudienceScoreTier {
   return score >= 70 ? "high" : score >= 40 ? "medium" : "low";
 }
 
-export function retitleFactor(
+function retitleFactor(
   factor: AudienceScoreFactor,
   label: string,
   detail: string,
@@ -122,7 +120,7 @@ export function retitleFactor(
   };
 }
 
-export function orgSignalScore(
+function orgSignalScore(
   base: ReturnType<typeof calculateAudienceScore>,
   profile: GitHubUserProfile,
   repos: AudienceRepoSignal[],
@@ -342,7 +340,7 @@ export async function buildTrustProfile(
   };
 }
 
-export function withTrustProfileState(
+function withTrustProfileState(
   payload: TrustProfilePayload,
   state: TrustProfilePayload["cache"]["state"],
   message = payload.cache.message,
@@ -414,7 +412,7 @@ export async function trustProfileResponse(
   }
 }
 
-export function withRepoAudienceState(
+function withRepoAudienceState(
   payload: RepoAudiencePayload,
   state: RepoAudiencePayload["cache"]["state"],
   message = payload.cache.message,
@@ -430,7 +428,7 @@ export function withRepoAudienceState(
   };
 }
 
-export async function buildRepoAudience(
+async function buildRepoAudience(
   owner: string,
   repoName: string,
   range: AudienceRange,
@@ -556,7 +554,7 @@ export async function buildRepoAudience(
   };
 }
 
-export async function refreshRepoAudience(
+async function refreshRepoAudience(
   key: string,
   owner: string,
   repo: string,
@@ -585,19 +583,9 @@ export async function repoAudienceResponse(
   context: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const [, , , rawOwner, rawRepo] = url.pathname.split("/");
-  const owner = slugOwner(decodeURIComponent(rawOwner ?? ""));
-  const repo = decodeURIComponent(rawRepo ?? "").toLowerCase();
-  const fullName = `${owner}/${repo}`;
-  if (!validRepoSlug(fullName)) {
-    return jsonResponse({ error: "invalid repository" }, 400, { "cache-control": "no-store" });
-  }
-  const barrier = await repositoryPublicCacheBarrier(env, fullName);
-  if (barrier === "blocked") {
-    return jsonResponse({ error: "repository unavailable" }, 404, {
-      "cache-control": "no-store",
-    });
-  }
+  const target = await repositoryRequest(url, env);
+  if (target instanceof Response) return target;
+  const { owner, repo, fullName, barrier } = target;
   const range = audienceRangeFromUrl(url);
   const key = repoAudienceCacheKey(owner, repo, range);
   const cached = barrier === "clear" ? await readRepoAudience(env, key) : null;
@@ -685,19 +673,9 @@ export async function repoAudienceBackfillResponse(request: Request, env: Env): 
     return jsonResponse({ error: "backfill requires POST" }, 405, { allow: "POST" });
   }
   const url = new URL(request.url);
-  const [, , , rawOwner, rawRepo] = url.pathname.split("/");
-  const owner = slugOwner(decodeURIComponent(rawOwner ?? ""));
-  const repo = decodeURIComponent(rawRepo ?? "").toLowerCase();
-  const fullName = `${owner}/${repo}`;
-  if (!validRepoSlug(fullName)) {
-    return jsonResponse({ error: "invalid repository" }, 400, { "cache-control": "no-store" });
-  }
-  const barrier = await repositoryPublicCacheBarrier(env, fullName);
-  if (barrier === "blocked") {
-    return jsonResponse({ error: "repository unavailable" }, 404, {
-      "cache-control": "no-store",
-    });
-  }
+  const target = await repositoryRequest(url, env);
+  if (target instanceof Response) return target;
+  const { owner, repo, fullName, barrier } = target;
   const requestToken = await requestInstallationToken(request, env, {
     owners: [],
     repos: [fullName],

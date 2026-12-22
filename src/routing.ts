@@ -91,6 +91,40 @@ export function ownerFromPath(pathname: string): string | null {
   return owner;
 }
 
+const dashboardParameters = new Set([
+  ownerListKey,
+  repoListKey,
+  discoverLanguageKey,
+  "forks",
+  "archived",
+  "unreleased",
+  "period",
+  "range",
+  "lang",
+  "q",
+  "filter",
+  "sort",
+  "dir",
+  "tab",
+  "dev",
+  "hours",
+  "force",
+]);
+
+export function dashboardQueryError(params: URLSearchParams): string | null {
+  for (const [key, value] of params) {
+    if (!dashboardParameters.has(key)) continue;
+    const list = key === ownerListKey || key === repoListKey;
+    if (
+      !value.trim() ||
+      (list && value.split(",").some((item) => !item.trim().replace(/^@/, "").trim()))
+    ) {
+      return `Missing value for ${key}. Supply a value or remove the parameter.`;
+    }
+  }
+  return null;
+}
+
 export function optionsFromSearch(search: string): RouteOptions {
   const params = new URLSearchParams(search);
   return {

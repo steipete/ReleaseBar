@@ -18,6 +18,8 @@ npm run build
 
 `GITHUB_TOKEN` is optional. GitHub Actions uses its built-in token for data builds that need authenticated GitHub access.
 
+The GitHub source archive also supports `npm ci` and `npm run check:static` without Git metadata. After `npm run build:script`, run `node node_modules/.cache/releasebar-build/scripts/build.js --help` to see static build modes without loading configuration or fetching data.
+
 ## Configuration
 
 Static builds read `releasebar.config.json`.

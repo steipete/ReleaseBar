@@ -1,5 +1,5 @@
 import { validOwnerSlug } from "../scripts/lib/dashboard.js";
-import { decodedPathParts } from "../src/routing.js";
+import { dashboardQueryError, decodedPathParts } from "../src/routing.js";
 import type { RefreshJob } from "../src/types.js";
 import { corsHeaders, jsonResponse } from "./http.js";
 import { openApiSpec } from "./openapi.js";
@@ -289,6 +289,17 @@ export async function routeRequest(
   context: ExecutionContext,
   url: URL,
 ): Promise<Response> {
+  const queryError = dashboardQueryError(url.searchParams);
+  if (
+    queryError &&
+    !url.pathname.startsWith("/api/auth/") &&
+    url.pathname !== "/api/github/webhook"
+  ) {
+    const headers = { "cache-control": "no-store" };
+    return url.pathname.startsWith("/api/")
+      ? jsonResponse({ error: queryError }, 400, headers)
+      : new Response(queryError, { status: 400, headers });
+  }
   if (!decodedPathParts(url.pathname)) {
     return jsonResponse({ error: "invalid path encoding" }, 400, { "cache-control": "no-store" });
   }

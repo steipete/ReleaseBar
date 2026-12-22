@@ -77,24 +77,33 @@ export function statusPayload(
   };
 }
 
-function stringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
+function profileList(input: ProfileInput, key: keyof ProfileInput): string[] {
+  const value = input[key];
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error(`${key} must be an array`);
+  const valid = key.endsWith("Owners") ? validOwnerSlug : validRepoSlug;
+  return uniqueSorted(
+    value.map((item: unknown) => {
+      const slug = typeof item === "string" ? slugOwner(item) : "";
+      if (!valid(slug)) throw new Error(`Invalid or missing entry in ${key}`);
+      return slug;
+    }),
+  );
 }
 
 function profileFromInput(owner: string, input: ProfileInput, user: AuthUser): DashboardProfile {
+  if (
+    [input.includeOwners, input.includeRepos, input.hiddenOwners, input.hiddenRepos].every(
+      (value) => value === undefined,
+    )
+  ) {
+    throw new Error("Provide at least one source or visibility list");
+  }
   const normalizedOwner = slugOwner(owner);
-  const includeOwners = uniqueSorted(
-    stringList(input.includeOwners)
-      .map(slugOwner)
-      .filter((value) => validOwnerSlug(value) && value !== normalizedOwner),
+  const includeOwners = profileList(input, "includeOwners").filter(
+    (value) => value !== normalizedOwner,
   );
-  const includeRepos = uniqueSorted(
-    stringList(input.includeRepos)
-      .map((value) => value.trim().replace(/^@/, "").toLowerCase())
-      .filter(validRepoSlug),
-  );
+  const includeRepos = profileList(input, "includeRepos");
   if (includeOwners.length + includeRepos.length > maxCustomSources) {
     throw new Error(`too many custom sources; max ${maxCustomSources}`);
   }
@@ -102,14 +111,8 @@ function profileFromInput(owner: string, input: ProfileInput, user: AuthUser): D
     owner: normalizedOwner,
     includeOwners,
     includeRepos,
-    hiddenOwners: uniqueSorted(
-      stringList(input.hiddenOwners).map(slugOwner).filter(validOwnerSlug),
-    ),
-    hiddenRepos: uniqueSorted(
-      stringList(input.hiddenRepos)
-        .map((value) => value.trim().replace(/^@/, "").toLowerCase())
-        .filter(validRepoSlug),
-    ),
+    hiddenOwners: profileList(input, "hiddenOwners"),
+    hiddenRepos: profileList(input, "hiddenRepos"),
     updatedAt: new Date().toISOString(),
     updatedBy: user.login,
   };

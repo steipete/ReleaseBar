@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -22,18 +23,43 @@ const maintainedExtensions = new Set([
   ".yml",
 ]);
 
-async function maintainedFiles() {
+async function archiveFiles(directory = "") {
+  const names = [];
+  for (const entry of await readdir(join(root, directory), { withFileTypes: true })) {
+    const name = join(directory, entry.name);
+    if (entry.isFile()) names.push(name);
+    if (
+      entry.isDirectory() &&
+      !["node_modules", "dist", ".wrangler", ".claude", ".git"].includes(entry.name)
+    ) {
+      names.push(...(await archiveFiles(name)));
+    }
+  }
+  return names;
+}
+
+async function checkoutFiles() {
   const { stdout } = await execFileAsync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
     { cwd: root, maxBuffer: 10 * 1024 * 1024 },
   );
-  return stdout
-    .split("\0")
-    .filter(
-      (name) =>
-        name && !generatedFiles.has(name) && maintainedExtensions.has(extname(name).toLowerCase()),
-    );
+  return stdout.split("\0");
+}
+
+async function maintainedFiles() {
+  const files = existsSync(join(root, ".git")) ? await checkoutFiles() : await archiveFiles();
+  return files.filter(
+    (name) =>
+      name && !generatedFiles.has(name) && maintainedExtensions.has(extname(name).toLowerCase()),
+  );
+}
+
+if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  console.log(
+    `Usage: node scripts/check-file-size.mjs\nCheck maintained files for the ${maxLines}-line limit.`,
+  );
+  process.exit(0);
 }
 
 const violations = [];

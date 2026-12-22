@@ -1,5 +1,6 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { parseArgs } from "node:util";
 
 import { buildDashboard, normalizeBuildOptions } from "./lib/dashboard.js";
 import type { ReleaseBarConfig } from "../src/types.js";
@@ -8,8 +9,13 @@ const root = process.cwd();
 const distDir = path.join(root, "dist");
 const configPath = path.join(root, "releasebar.config.json");
 const publicDir = path.join(root, "src");
-const checkOnly = process.argv.includes("--check");
-const assetsOnly = process.argv.includes("--assets-only");
+const { values } = parseArgs({
+  options: {
+    check: { type: "boolean" },
+    "assets-only": { type: "boolean" },
+    help: { type: "boolean", short: "h" },
+  },
+});
 
 async function finishStaticAssets(): Promise<void> {
   await mkdir(path.join(distDir, "data"), { recursive: true });
@@ -38,8 +44,14 @@ async function finishStaticAssets(): Promise<void> {
 }
 
 async function main() {
+  if (values.help) {
+    console.log(
+      "Usage: build [--check | --assets-only]\n  --check        Fetch and validate data without writing files\n  --assets-only  Copy static assets without fetching data",
+    );
+    return;
+  }
   const config = JSON.parse(await readFile(configPath, "utf8")) as ReleaseBarConfig;
-  if (assetsOnly) {
+  if (values["assets-only"]) {
     await finishStaticAssets();
     return;
   }
@@ -51,7 +63,7 @@ async function main() {
     }),
   );
 
-  if (checkOnly) {
+  if (values.check) {
     console.log(JSON.stringify(payload.totals, null, 2));
     return;
   }

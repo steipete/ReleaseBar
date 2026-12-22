@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reject blank filters before loading or refreshing a dashboard and preserve saved defaults when a source or visibility list is invalid.
+- Keep dashboard filters and activity titles within the mobile viewport.
+- Support static checks in downloaded source archives and show build help without reading configuration or contacting GitHub.
+- Update Svelte build tools, Floating UI, Oxfmt, and Oxlint.
+
 ## 0.2.8 - 2026-12-21
 
 **Highlights:** Preserve dollar-sign sequences like `$&` in link previews and cached dashboard data.

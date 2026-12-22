@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.9 - 2026-12-22
+
+**Highlights:** Fix blank dashboards after deployments and wrap long repository names on small screens.
+
 - Revalidate public dashboard HTML on navigation so returning visitors load current assets after a deployment.
 - Reject blank filters and invalid static sources before loading or refreshing a dashboard and preserve saved defaults when a source or visibility list is invalid.
 - Keep dashboard filters, activity titles and repository names within the mobile viewport, even while details are loading.

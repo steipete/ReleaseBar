@@ -22,6 +22,12 @@ Swagger-compatible OpenAPI 3.1 JSON is available at:
 - `GET /api/openapi.json`
 - `GET /api/swagger.json`
 
+## Filter values
+
+Omit optional query parameters to use their defaults. Read and refresh requests return HTTP 400 for blank dashboard filters, including bare keys such as `?range`, whitespace-only values, and empty items in `owners` or `repos`. The Worker checks every occurrence before reading or refreshing a dashboard.
+
+Saving a public default requires at least one of `includeOwners`, `includeRepos`, `hiddenOwners`, or `hiddenRepos`. Each supplied list must be an array of valid slugs. Empty arrays clear lists. An invalid entry rejects the entire save and leaves the previous profile intact.
+
 ## Cache Contract
 
 All successful JSON responses include a `cache` object when the payload can be reused by agents.

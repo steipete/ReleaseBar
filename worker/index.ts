@@ -1,5 +1,10 @@
 import { validOwnerSlug } from "../scripts/lib/dashboard.js";
-import { decodedPathParts } from "../src/routing.js";
+import {
+  blankQueryError,
+  decodedPathParts,
+  pageQueryError,
+  sourceParameters,
+} from "../src/routing.js";
 import type { RefreshJob } from "../src/types.js";
 import { corsHeaders, jsonResponse } from "./http.js";
 import { openApiSpec } from "./openapi.js";
@@ -283,12 +288,41 @@ export default {
   },
 };
 
+function routeQueryError(url: URL): string | null {
+  const { pathname, searchParams } = url;
+  if (!pathname.startsWith("/api/")) return pageQueryError(url);
+  if (pathname === "/api/_discover") return blankQueryError(searchParams, ["lang", "period"]);
+  if (pathname === "/api/admin/github-access") return blankQueryError(searchParams, ["hours"]);
+  if (isRepoAudienceBackfillApiPath(pathname)) return blankQueryError(searchParams, ["force"]);
+  if (
+    isRepoAudienceApiPath(pathname) ||
+    isOwnerActivityApiPath(pathname) ||
+    isRepoActivityApiPath(pathname)
+  ) {
+    return blankQueryError(searchParams, ["range"]);
+  }
+  if (
+    isOwnerEventsApiPath(pathname) ||
+    (isOwnerRefreshApiPath(pathname) && !pathname.endsWith(".json"))
+  ) {
+    return blankQueryError(searchParams, sourceParameters);
+  }
+  return null;
+}
+
 export async function routeRequest(
   request: Request,
   env: Env,
   context: ExecutionContext,
   url: URL,
 ): Promise<Response> {
+  const queryError = routeQueryError(url);
+  if (queryError) {
+    const headers = { "cache-control": "no-store" };
+    return url.pathname.startsWith("/api/")
+      ? jsonResponse({ error: queryError }, 400, headers)
+      : new Response(queryError, { status: 400, headers });
+  }
   if (!decodedPathParts(url.pathname)) {
     return jsonResponse({ error: "invalid path encoding" }, 400, { "cache-control": "no-store" });
   }

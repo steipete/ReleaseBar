@@ -191,6 +191,12 @@
     font-size: 13px;
   }
 
+  .hero-owner-title {
+    max-width: 100%;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+
   .hero-owner-title,
   .hero-owner-link,
   .repo-hero-title {

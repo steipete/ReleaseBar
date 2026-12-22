@@ -1,6 +1,7 @@
 /* Controls */
 
 .dev-toggle {
+  position: relative;
   display: inline-flex;
   min-height: var(--control-height);
   align-items: center;

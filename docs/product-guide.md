@@ -19,6 +19,8 @@ The settings panel can add public users, organizations, or explicit repositories
 - `owners=openclaw,steipete` to add public owners
 - `repos=owner/name` to add explicit public repositories
 
+Omit filters to use the defaults. A parameter without a value, a whitespace-only filter, or an empty item in a comma-separated source list produces an error. For example, remove `repos` from the URL to clear it.
+
 Custom URLs accept up to eight added public sources. Settings can hide visible owners or repositories locally without changing the shared cache. Signed-in dashboard owners can save added sources and local visibility as the public default for their clean owner route.
 
 ## Attention and repository context

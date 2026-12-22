@@ -91,6 +91,43 @@ export function ownerFromPath(pathname: string): string | null {
   return owner;
 }
 
+export const sourceParameters = [
+  ownerListKey,
+  repoListKey,
+  "forks",
+  "archived",
+  "unreleased",
+  "sort",
+  "dir",
+];
+const viewParameters = [...sourceParameters, "q", "filter", "lang", "dev"];
+
+export function pageQueryError(url: URL): string | null {
+  const { pathname, searchParams } = url;
+  if (ownerActivityFromPath(pathname)) return blankQueryError(searchParams, ["range"]);
+  if (pathname === "/" || pathname === "/index.html") {
+    return blankQueryError(searchParams, [...viewParameters, "period", discoverLanguageKey]);
+  }
+  if (decodedPathParts(pathname)?.length === 1 && ownerFromPath(pathname)) {
+    return blankQueryError(searchParams, [...viewParameters, "range", "tab"]);
+  }
+  return null;
+}
+
+export function blankQueryError(params: URLSearchParams, keys: readonly string[]): string | null {
+  for (const [key, value] of params) {
+    if (!keys.includes(key)) continue;
+    const list = key === ownerListKey || key === repoListKey;
+    if (
+      !value.trim() ||
+      (list && value.split(",").some((item) => !item.trim().replace(/^@/, "").trim()))
+    ) {
+      return `Missing value for ${key}. Supply a value or remove the parameter.`;
+    }
+  }
+  return null;
+}
+
 export function optionsFromSearch(search: string): RouteOptions {
   const params = new URLSearchParams(search);
   return {

@@ -14,7 +14,12 @@ test("blank dashboard parameters fail before reading, scheduling or saving", asy
   const get = t.mock.method(cache, "get");
   const put = t.mock.method(cache, "put");
   for (const [method, path, keys] of [
-    ["GET", "/sample", "owners repos archived forks unreleased sort dir q lang filter tab dev"],
+    [
+      "GET",
+      "/sample",
+      "owners repos archived forks unreleased sort dir q lang filter tab dev range",
+    ],
+    ["GET", "/sample/activity", "range"],
     ["GET", "/", "period hotLang"],
     ["POST", "/api/sample", "owners repos archived forks unreleased sort dir"],
     ["GET", "/api/_discover", "lang period"],
@@ -42,6 +47,23 @@ test("blank dashboard parameters fail before reading, scheduling or saving", asy
     }
   }
   assert.equal(get.mock.callCount() + put.mock.callCount() + fetch.mock.callCount(), 0);
+});
+
+test("unrelated query parameters leave schemas and assets alone", async () => {
+  for (const path of [
+    "/api/openapi.json?lang=",
+    "/assets/app.js?owners=",
+    "/sample/activity?lang=",
+  ]) {
+    const response = await worker.fetch(
+      new Request("https://release.bar" + path),
+      {
+        ASSETS: { fetch: async () => new Response("asset") },
+      },
+      { waitUntil: () => undefined },
+    );
+    assert.equal(response.status, 200, path);
+  }
 });
 
 test("invalid profile lists leave the previous default intact", async () => {
@@ -94,6 +116,13 @@ test("build help never reads the config and size checks work outside a checkout"
   const help = run(fileURLToPath(new URL("../../build.js", import.meta.url)), "--help");
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /^Usage:/);
+  const conflict = run(
+    fileURLToPath(new URL("../../build.js", import.meta.url)),
+    "--check",
+    "--assets-only",
+  );
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.stderr, /--check.*--assets-only/);
   await mkdir(join(cwd, "scripts"));
   await copyFile("scripts/check-file-size.mjs", join(cwd, "scripts/check-file-size.mjs"));
   await mkdir(join(cwd, "node_modules"));
@@ -102,4 +131,38 @@ test("build help never reads the config and size checks work outside a checkout"
   assert.equal(run("scripts/check-file-size.mjs").status, 0);
   await writeFile(join(cwd, "scripts", "large.ts"), oversized);
   assert.match(run("scripts/check-file-size.mjs").stderr, /large.ts: 1000/);
+});
+
+test("static checks and builds reject blank sources before GitHub access", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "releasebar-build-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const entry = fileURLToPath(new URL("../../build.js", import.meta.url));
+  await writeFile(
+    join(cwd, "offline.cjs"),
+    'global.fetch=async()=>{console.error("unexpected network");return Response.json([])}',
+  );
+  const owners = [{ login: "sample", type: "user" }];
+  for (const [key, value] of [
+    ["owners", [{ type: "user", login: " " }]],
+    ["owners", undefined],
+    ["owners", []],
+    ["owners", [{ type: "", login: "sample" }]],
+    ["includeRepos", [""]],
+    ["excludeRepos", ["sample/demo", "  "]],
+    ["includeForks", " "],
+    ["includeArchived", ""],
+    ["includeUnreleased", null],
+  ] as const) {
+    await writeFile(join(cwd, "releasebar.config.json"), JSON.stringify({ owners, [key]: value }));
+    for (const args of [[], ["--check"]]) {
+      const result = spawnSync(process.execPath, ["--require", "./offline.cjs", entry, ...args], {
+        cwd,
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      assert.equal(result.status, 1);
+      assert.doesNotMatch(result.stderr, /unexpected network/);
+      assert.match(result.stderr, new RegExp(key));
+    }
+  }
 });

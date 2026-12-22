@@ -6,7 +6,7 @@ import "./styles.css";
 
 import { mount } from "svelte";
 import App from "./App.svelte";
-import { dashboardQueryError } from "./routing.js";
+import { pageQueryError } from "./routing.js";
 
 const target = document.getElementById("app");
 
@@ -14,7 +14,7 @@ if (!target) {
   throw new Error("Missing #app");
 }
 
-const queryError = dashboardQueryError(new URLSearchParams(location.search));
+const queryError = pageQueryError(new URL(location.href));
 if (queryError) {
   target.setAttribute("role", "alert");
   target.classList.add("shell");

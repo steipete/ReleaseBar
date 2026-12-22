@@ -2,7 +2,12 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { buildDashboard, normalizeBuildOptions } from "./lib/dashboard.js";
+import {
+  buildDashboard,
+  normalizeBuildOptions,
+  validOwnerSlug,
+  validRepoSlug,
+} from "./lib/dashboard.js";
 import type { ReleaseBarConfig } from "../src/types.js";
 
 const root = process.cwd();
@@ -16,6 +21,37 @@ const { values } = parseArgs({
     help: { type: "boolean", short: "h" },
   },
 });
+
+function validateSources(config: ReleaseBarConfig & { includeRepos?: string[] }) {
+  if (
+    !Array.isArray(config?.owners) ||
+    config.owners.some(
+      (owner) =>
+        typeof owner?.login !== "string" ||
+        !validOwnerSlug(owner.login) ||
+        (owner.type !== "user" && owner.type !== "org"),
+    )
+  )
+    throw new Error("owners must be a list of user or org entries with valid logins");
+  for (const key of ["includeRepos", "excludeRepos"] as const) {
+    const list = config[key];
+    if (
+      list !== undefined &&
+      (!Array.isArray(list) ||
+        list.some((repo) => typeof repo !== "string" || !validRepoSlug(repo)))
+    ) {
+      throw new Error(`${key} must be a list of owner/name repositories`);
+    }
+  }
+  if (!config.owners.length && !config.includeRepos?.length) {
+    throw new Error("Provide at least one entry in owners or includeRepos");
+  }
+  for (const key of ["includeForks", "includeArchived", "includeUnreleased"] as const) {
+    if (config[key] !== undefined && typeof config[key] !== "boolean") {
+      throw new Error(`${key} must be a boolean`);
+    }
+  }
+}
 
 async function finishStaticAssets(): Promise<void> {
   await mkdir(path.join(distDir, "data"), { recursive: true });
@@ -50,12 +86,16 @@ async function main() {
     );
     return;
   }
+  if (values.check && values["assets-only"]) {
+    throw new Error("--check and --assets-only cannot be used together");
+  }
   const config = JSON.parse(await readFile(configPath, "utf8")) as ReleaseBarConfig;
   if (values["assets-only"]) {
     await finishStaticAssets();
     return;
   }
 
+  validateSources(config);
   const payload = await buildDashboard(
     normalizeBuildOptions(config, {
       token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "",

@@ -91,29 +91,32 @@ export function ownerFromPath(pathname: string): string | null {
   return owner;
 }
 
-const dashboardParameters = new Set([
+export const sourceParameters = [
   ownerListKey,
   repoListKey,
-  discoverLanguageKey,
   "forks",
   "archived",
   "unreleased",
-  "period",
-  "range",
-  "lang",
-  "q",
-  "filter",
   "sort",
   "dir",
-  "tab",
-  "dev",
-  "hours",
-  "force",
-]);
+];
+const viewParameters = [...sourceParameters, "q", "filter", "lang", "dev"];
 
-export function dashboardQueryError(params: URLSearchParams): string | null {
+export function pageQueryError(url: URL): string | null {
+  const { pathname, searchParams } = url;
+  if (ownerActivityFromPath(pathname)) return blankQueryError(searchParams, ["range"]);
+  if (pathname === "/" || pathname === "/index.html") {
+    return blankQueryError(searchParams, [...viewParameters, "period", discoverLanguageKey]);
+  }
+  if (decodedPathParts(pathname)?.length === 1 && ownerFromPath(pathname)) {
+    return blankQueryError(searchParams, [...viewParameters, "range", "tab"]);
+  }
+  return null;
+}
+
+export function blankQueryError(params: URLSearchParams, keys: readonly string[]): string | null {
   for (const [key, value] of params) {
-    if (!dashboardParameters.has(key)) continue;
+    if (!keys.includes(key)) continue;
     const list = key === ownerListKey || key === repoListKey;
     if (
       !value.trim() ||

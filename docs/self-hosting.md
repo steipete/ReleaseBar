@@ -18,7 +18,7 @@ npm run build
 
 `GITHUB_TOKEN` is optional. GitHub Actions uses its built-in token for data builds that need authenticated GitHub access.
 
-The GitHub source archive also supports `npm ci` and `npm run check:static` without Git metadata. After `npm run build:script`, run `node node_modules/.cache/releasebar-build/scripts/build.js --help` to see static build modes without loading configuration or fetching data.
+The GitHub source archive also supports `npm ci` and `npm run check:static` without Git metadata. After `npm run build:script`, run `node node_modules/.cache/releasebar-build/scripts/build.js --help` to see static build modes without loading configuration or fetching data. Choose either `--check` or `--assets-only`. Combining them fails before any writes.
 
 ## Configuration
 
@@ -27,11 +27,14 @@ Static builds read `releasebar.config.json`.
 | Key                 | Purpose                                                       |
 | ------------------- | ------------------------------------------------------------- |
 | `owners`            | GitHub users or organizations to scan                         |
+| `includeRepos`      | Explicit `owner/name` repositories to include                 |
 | `includeForks`      | Include forked repositories                                   |
 | `includeArchived`   | Include archived repositories                                 |
 | `includeUnreleased` | Include repositories without GitHub releases in static builds |
 | `excludeRepos`      | Hide specific `owner/name` repositories                       |
 | `canonicalDomain`   | Set the primary dashboard domain                              |
+
+Supply an `owners` array of objects with a `user` or `org` type and a GitHub login. Use an empty array only with at least one explicit repository. Omitted switches default to false. Blank logins, empty repository names and non-boolean switches fail before a data check or build contacts GitHub.
 
 The public Worker service accepts arbitrary public owners through route and query parameters rather than limiting requests to the static configuration.
 

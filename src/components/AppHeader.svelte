@@ -94,6 +94,8 @@
             <span class="repo-title-name">{repoDetail.project.name}</span>
           </span>
         </span>
+      {:else if repoRoute}
+        {repoRoute.owner}/<wbr />{repoRoute.repo}
       {:else}
         {label}
       {/if}

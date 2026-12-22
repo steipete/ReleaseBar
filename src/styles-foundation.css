@@ -285,6 +285,7 @@ a:hover {
 
 h1 {
   min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: clamp(24px, 3.6vw, 51px);
   font-weight: 800;

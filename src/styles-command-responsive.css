@@ -194,7 +194,6 @@
   .hero-owner-title {
     max-width: 100%;
     flex-wrap: wrap;
-    overflow-wrap: anywhere;
   }
 
   .hero-owner-title,

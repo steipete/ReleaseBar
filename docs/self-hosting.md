@@ -62,6 +62,10 @@ npm run dev:worker:real
 
 Open `http://localhost:8787/steipete` or another owner route. Because `wrangler.toml` defines a KV `preview_id`, remote development warms preview storage rather than the production dashboard cache.
 
+### Mobile regression check
+
+Run the frontend without a Worker. At 390 pixels wide, open `/sampleteam/sampleapp` with the API offline. Both parts of the heading should be visible while loading and after a failed request. Check `document.documentElement.scrollWidth === document.documentElement.clientWidth` in the browser console. Repeat with a repository name longer than one line and on `/sampleteam/activity`.
+
 ## Cloudflare resources
 
 `wrangler.toml` binds:

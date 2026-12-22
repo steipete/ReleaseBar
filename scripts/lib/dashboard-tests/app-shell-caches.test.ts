@@ -851,3 +851,18 @@ test("app shell inserts a cached field containing $& unchanged", () => {
   assert.equal((html.match(/<script type="module"/g) ?? []).length, 1);
   assert.equal((html.match(/src="\/assets\/index\.js"/g) ?? []).length, 1);
 });
+
+test("public HTML revalidates before using a previous deployment's asset URLs", async () => {
+  const assets = {
+    fetch: async () =>
+      new Response(appShellTemplate, {
+        headers: { "cache-control": "public, max-age=0, must-revalidate" },
+      }),
+  };
+  for (const page of ["/", "/sample", "/sample/activity", "/sample/repo"]) {
+    const response = await assetResponse(new Request("https://release.bar" + page), {
+      ASSETS: assets,
+    } as Env);
+    assert.equal(response.headers.get("cache-control"), "public, max-age=0, must-revalidate", page);
+  }
+});

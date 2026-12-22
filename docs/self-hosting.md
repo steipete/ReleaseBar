@@ -71,6 +71,8 @@ Open `http://localhost:8787/steipete` or another owner route. Because `wrangler.
 - `DASHBOARD_LOCKS` as a Durable Object for single-flight builds, checkpoints, job reservations, and failure state
 - `REFRESH_QUEUE` for bounded background hydration and webhook work
 
+Public dashboard HTML revalidates on each navigation so a deployment can replace hashed JavaScript and CSS files without leaving browsers pointed at old filenames. Signed-in HTML remains private and uncached. Dashboard data uses its own freshness policy.
+
 The Worker runs before static assets so `/api/*` stays dynamic and owner routes return the application shell. The deployed Cloudflare service remains named `releasedeck-api` for infrastructure continuity even though the product, repository, package, and configuration names are ReleaseBar and `releasebar`.
 
 The shared `GITHUB_TOKEN` is the fallback quota bucket for sources without GitHub App coverage. Installed accounts use their own App quota. ReleaseBar defers optional enrichment before core release-health work when shared GitHub quota becomes constrained. Detailed cache, queue, and retry behavior is in [the refresh scheduler](refresh-scheduler.md).

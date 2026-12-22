@@ -805,7 +805,7 @@ export function authDependentDashboardHeaders(env: Env): Record<string, string> 
 export function authDependentAppShellHeaders(request: Request, env: Env): Record<string, string> {
   return appTokenConfigured(env) && parseCookies(request).has(sessionCookie)
     ? { "cache-control": "private, no-store", vary: "cookie" }
-    : { "cache-control": "public, max-age=300" };
+    : { "cache-control": "public, max-age=0, must-revalidate" };
 }
 
 export function isAdminLogin(login: string): boolean {

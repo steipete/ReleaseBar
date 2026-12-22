@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Revalidate public dashboard HTML on navigation so returning visitors load current assets after a deployment.
 - Reject blank filters and invalid static sources before loading or refreshing a dashboard and preserve saved defaults when a source or visibility list is invalid.
 - Keep dashboard filters and activity titles within the mobile viewport.
 - Support static checks in downloaded source archives and show build help without reading configuration or contacting GitHub.
